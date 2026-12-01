@@ -294,6 +294,12 @@ jobs:
         shell: pwsh
         run: python apply_classic_gui.py czkawka
 
+      - name: Apply v2.6AF live scan dashboard
+        shell: pwsh
+        run: |
+          python .\apply-v26af-dashboard.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Verify modified source
         shell: pwsh
         run: |
