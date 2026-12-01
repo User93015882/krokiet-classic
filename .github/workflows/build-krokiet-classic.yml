@@ -4,8 +4,16 @@ name: Build Krokiet Classic for Windows
 on:
   workflow_dispatch:
   push:
+    branches:
+      - backend-development
+      - 'v26af-*'
     paths:
       - 'apply_classic_gui.py'
+      - 'apply-v26*.py'
+      - 'apply-v26*.txt'
+      - 'v26i-source-update-review.txt'
+      - 'backend-*.patch'
+      - 'scripts/**'
       - '.github/workflows/build-krokiet-classic.yml'
 
 jobs:
@@ -274,13 +282,13 @@ jobs:
             czkawka/czkawka_core/src/common/dir_traversal.rs
           retention-days: 7
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Test checkpoint storage
         shell: pwsh
         working-directory: czkawka
         run: cargo test -p czkawka_core checkpoint_cache --lib
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
 
       - name: Apply classic layout
         shell: pwsh
