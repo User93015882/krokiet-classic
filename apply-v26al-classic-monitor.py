@@ -28,9 +28,9 @@ swap('Text { text: root.scanning ? "STATISTICS  |  Stage timing" : "FINAL STATIS
 swap('Text { text: root.scanning ? "CURRENT OPERATION" : "FINAL PROCESSING STAGE"; color: #d8e6f3; font-size: FontSizes.normal; }',
      'Text { text: root.scanning ? "CURRENT OPERATION  |  Stage activity" : "FINAL PROCESSING STAGE"; color: #d8e6f3; font-size: FontSizes.normal; }',
      "operation title")
-swap('Text { text: "ACTIVITY LOG  |  Stage starts and completed-stage durations";',
-     'Text { text: "SEARCH LOG  |  Stage starts and completed-stage durations";',
-     "log title")
+# Keep the existing activity-log title. Its wording can vary between
+# completed-report layouts and is not needed for the functional changes.
+# Avoid stopping a build for a cosmetic, nonessential heading.
 # Capture stage progress in a separate visual area alongside the overall
 # scan figures rather than repeating total work in the operation column.
 # Remove the original operation-column entries before adding copies to
