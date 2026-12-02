@@ -300,6 +300,12 @@ jobs:
           python .\apply-v26ah-identity-scope.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply v2.6AI path representation diagnostics
+        shell: pwsh
+        run: |
+          python .\apply-v26ai-path-diagnostics.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Apply v2.6AF live scan dashboard
         shell: pwsh
         run: |
