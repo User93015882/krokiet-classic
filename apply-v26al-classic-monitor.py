@@ -33,15 +33,16 @@ swap('Text { text: "ACTIVITY LOG  |  Stage starts and completed-stage durations"
      "log title")
 # Capture stage progress in a separate visual area alongside the overall
 # scan figures rather than repeating total work in the operation column.
+# Remove the original operation-column entries before adding copies to
+# statistics; otherwise the unique-anchor safety check would see two.
+swap('                                        if root.scanning: Text { text: root.diagnostic_discovered_files; color: #e2e6ec; font-size: FontSizes.normal; }\n','', "original discovery metric")
+swap('                                        if root.scanning: Text { text: root.diagnostic_live_overview; color: #e2e6ec; font-size: FontSizes.normal; wrap: word-wrap; }\n','', "original progress metric")
 stats_line='Text { text: "Total scan: " + root.diagnostic_elapsed; color: #e2e6ec; font-size: FontSizes.normal; }'
 swap(stats_line,stats_line+'''
                                         // V26AL_COMPACT_MONITOR: scan-wide facts grouped together.
                                         if root.scanning: Text { text: root.diagnostic_discovered_files; color: #e2e6ec; font-size: FontSizes.normal; }
                                         if root.scanning: Text { text: root.diagnostic_live_overview; color: #e2e6ec; font-size: FontSizes.normal; wrap: word-wrap; }''',
      "scan-wide metrics")
-# Remove the corresponding lines in the operation column.
-swap('                                        if root.scanning: Text { text: root.diagnostic_discovered_files; color: #e2e6ec; font-size: FontSizes.normal; }\n','', "duplicate discovery metric")
-swap('                                        if root.scanning: Text { text: root.diagnostic_live_overview; color: #e2e6ec; font-size: FontSizes.normal; wrap: word-wrap; }\n','', "duplicate progress metric")
 swap('Text { text: "Per-file I/O throughput: not yet exposed"; color: #b6c1ce; font-size: FontSizes.normal; }',
      'Text { text: "Network throughput: not available from scanner"; color: #b6c1ce; font-size: FontSizes.normal; }',
      "throughput disclaimer")
