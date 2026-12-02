@@ -55,11 +55,11 @@ r=replace(r,
         let snapshot = app.get_progress_datas();
         let stage_pct = snapshot.current_progress;
         let overall_pct = snapshot.all_progress;
-        let stage_label = if stage_pct >= 0.0 {
-            format!("{stage_pct:.0}%")
+        let stage_label = if stage_pct >= 0 {
+            format!("{stage_pct}%")
         } else { "not available".to_string() };
-        let overall_label = if overall_pct >= 0.0 {
-            format!("{overall_pct:.0}%")
+        let overall_label = if overall_pct >= 0 {
+            format!("{overall_pct}%")
         } else { "not available".to_string() };
         app.set_diagnostic_live_overview(
             format!("Stage progress: {stage_label} | Overall: {overall_label} | ETA: not available").into());
