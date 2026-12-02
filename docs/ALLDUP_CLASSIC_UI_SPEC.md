@@ -6,6 +6,35 @@ Reference: AllDup manual provided by the user in October 2026 (CHM and HTML help
 - https://alldup.de/en/alldup/documentation/search-result/index.php
 - https://alldup.de/en/alldup/documentation/search-options.php
 
+## PRIORITY DECISION — 2026-12-02
+P0: Match the AllDup frontend as closely as technically and legally practical,
+both appearance AND end-to-end behaviour. AllDup's manual is the primary
+interaction specification; existing Krokiet menus/sidebar are transitional
+only, NOT the target design.
+
+Priority order:
+1. AllDup-style main-window navigation and complete source-folder management,
+   including inclusion, exclusion, reference/protected folders and profiles.
+2. AllDup-style search-method and search-option panels with working, persisted,
+   validated settings mapped to currently supported Krokiet scan algorithms.
+3. Full-featured hierarchical grouped results, filtering, sorting, previews,
+   and selection rules, with group/file selection and checked state distinct.
+4. Safe file operations with clear previews, confirmations, preservation rules,
+   reference-folder protection, cancellation and undo where supported.
+5. Advanced diagnostics and scanner enhancements only when necessary for
+   correctness, safety or an agreed functional parity requirement.
+
+Quality gates: compare real AllDup screens and manual section-by-section;
+test Windows keyboard/menus, resized/high-DPI layouts, scan profiles, large
+results lists and SMB paths; no dead buttons, misleading progress indicators
+or silent unsupported options. Retain Krokiet's functional scan backend,
+BLAKE3, SQLite resume/cache and v26AJ SMB hard-link optimisation. Avoid
+copying AllDup proprietary artwork or distributing its code.
+
+For each release, explain exactly which AllDup interactions are functional,
+which are absent, and provide ONE verified build and executable to test.
+Documentation-only priority decisions should NOT trigger Windows builds.
+
 ## Product direction
 Traditional dense Windows desktop GUI. Krokiet branding, existing Slint toolkit,
 BLAKE3 and SQLite checkpoint backend, opt-in NAS identity support and correctness
