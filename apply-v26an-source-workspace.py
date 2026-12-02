@@ -30,10 +30,11 @@ if b-a>1600 or b<=a:sys.exit("V26AN_ABORT: unexpected menu block size")
 def tab(text,width,action,active="false",enabled="true"):
     # Label contrast is independent of OS/theme control palette. The label
     # and touch area form an actual keyboard-independent mouse control.
+    element_id = "v26an_touch_" + text.lower().replace(" ", "_")
     return f'''                Rectangle {{
                     width: {width}px;
-                    background: ({active}) ? #b8cee3 : (touch.has-hover ? #cfdeec : #e7eaf0);
-                    touch := TouchArea {{
+                    background: ({active}) ? #b8cee3 : ({element_id}.has-hover ? #cfdeec : #e7eaf0);
+                    {element_id} := TouchArea {{
                         clicked => {{
                             if ({enabled}) {{ {action} }}
                         }}
