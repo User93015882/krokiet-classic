@@ -19,14 +19,14 @@ def swap(old,new,name):
     if n!=1:sys.exit(f"V26AL_ABORT: {name}: expected 1 anchor, got {n}; source not modified")
     s=s.replace(old,new,1)
 
-swap('text: root.scanning ? "KROKIET CLASSIC  |  SCAN MONITOR" : "KROKIET CLASSIC  |  LAST SCAN REPORT";',
-     'text: root.scanning ? "KROKIET  |  SEARCH PROGRESS" : "KROKIET  |  LAST SEARCH REPORT";',
+swap('text: root.scanning ? "KROKIET CLASSIC  |  SCAN MONITOR" : "KROKIET CLASSIC  |  LAST SCAN REPORT  -  SCAN ENDED";',
+     'text: root.scanning ? "KROKIET  |  SEARCH PROGRESS" : "KROKIET  |  LAST SEARCH REPORT  -  SCAN ENDED";',
      "screen title")
-swap('Text { text: "STATISTICS  |  Stage timing"; color: #d8e6f3; font-size: FontSizes.normal; }',
-     'Text { text: "SEARCH STATISTICS  |  Live scan totals"; color: #d8e6f3; font-size: FontSizes.normal; }',
+swap('Text { text: root.scanning ? "STATISTICS  |  Stage timing" : "FINAL STATISTICS  |  BLAKE3 and SQLite"; color: #d8e6f3; font-size: FontSizes.normal; }',
+     'Text { text: root.scanning ? "SEARCH STATISTICS  |  Live scan totals" : "FINAL STATISTICS  |  BLAKE3 and SQLite"; color: #d8e6f3; font-size: FontSizes.normal; }',
      "statistics title")
-swap('Text { text: "CURRENT OPERATION"; color: #d8e6f3; font-size: FontSizes.normal; }',
-     'Text { text: "CURRENT OPERATION  |  Stage activity"; color: #d8e6f3; font-size: FontSizes.normal; }',
+swap('Text { text: root.scanning ? "CURRENT OPERATION" : "FINAL PROCESSING STAGE"; color: #d8e6f3; font-size: FontSizes.normal; }',
+     'Text { text: root.scanning ? "CURRENT OPERATION  |  Stage activity" : "FINAL PROCESSING STAGE"; color: #d8e6f3; font-size: FontSizes.normal; }',
      "operation title")
 swap('Text { text: "ACTIVITY LOG  |  Stage starts and completed-stage durations";',
      'Text { text: "SEARCH LOG  |  Stage starts and completed-stage durations";',
@@ -43,8 +43,8 @@ swap(stats_line,stats_line+'''
                                         if root.scanning: Text { text: root.diagnostic_discovered_files; color: #e2e6ec; font-size: FontSizes.normal; }
                                         if root.scanning: Text { text: root.diagnostic_live_overview; color: #e2e6ec; font-size: FontSizes.normal; wrap: word-wrap; }''',
      "scan-wide metrics")
-swap('Text { text: "Per-file I/O throughput: not yet exposed"; color: #b6c1ce; font-size: FontSizes.normal; }',
-     'Text { text: "Network throughput: not available from scanner"; color: #b6c1ce; font-size: FontSizes.normal; }',
+swap('if root.scanning: Text { text: "Per-file I/O throughput: not yet exposed"; color: #b6c1ce; font-size: FontSizes.normal; }',
+     'if root.scanning: Text { text: "Network throughput: not available from scanner"; color: #b6c1ce; font-size: FontSizes.normal; }',
      "throughput disclaimer")
 swap('Text { text: "Rate measures reported stage items/s, not network MB/s"; color: #b6c1ce; font-size: FontSizes.normal; wrap: word-wrap; }',
      'Text { text: "Rate: reported stage items/s"; color: #b6c1ce; font-size: FontSizes.normal; }',
