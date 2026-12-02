@@ -24,6 +24,12 @@ once('    in-out property <string> text_summary_text: "";',
     in-out property <int> classic_menu: 0;
     in-out property <string> text_summary_text: "";''',"menu state")
 
+# Import the existing bottom-panel enum into the main component. The panels
+# themselves and their file-dialog callbacks remain unchanged.
+once('import { ActiveTab, PopupRequest, ProgressToSend, SingleMainListModel } from "globals/common.slint";',
+     'import { ActiveTab, BottomPanelVisibility, PopupRequest, ProgressToSend, SingleMainListModel } from "globals/common.slint";',
+     "bottom panel enum import")
+
 # Insert before the existing classic toolbar so existing buttons and callbacks
 # continue to operate. Always call tab_changed when switching search tools.
 banner='''        // Classic Krokiet toolbar: keeps all existing actions and popup callbacks.'''
