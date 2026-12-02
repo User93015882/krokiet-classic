@@ -72,5 +72,62 @@ replacement='''                    direct_matches, directory_matches);
 '''
 if s.count(needle)!=1:sys.exit(f"V26AI_ABORT: log anchor count={s.count(needle)}")
 s=s.replace(needle,replacement,1)
+# v2.6AJ: component-safe Windows scope matching; scanner remains opt-in.
+mod_path=Path(sys.argv[1])/"czkawka_core/src/tools/duplicate/mod.rs"
+if not mod_path.is_file():sys.exit("V26AJ_ABORT missing mod.rs; unchanged")
+m=mod_path.read_text(encoding="utf-8")
+anchor='#[cfg(target_family = "windows")]\nmod v26l_directory_ids {'
+if m.count(anchor)!=1:sys.exit("V26AJ_ABORT helper anchor missing")
+helper=r'''// V26AJ: ASCII-insensitive Windows subtree matching without network I/O.
+// Compare whole components so W:\Incoming2 never matches W:\Incoming.
+#[cfg(target_family = "windows")]
+pub(crate) fn v26aj_scope_matches(path: &std::path::Path, root: &std::path::Path) -> bool {
+    if !path.is_absolute() || !root.is_absolute() { return false; }
+    let mut components = path.components();
+    root.components().all(|part| {
+        components.next().is_some_and(|entry| {
+            let a = entry.as_os_str();
+            let b = part.as_os_str();
+            if a == b { return true; }
+            match (a.to_str(), b.to_str()) {
+                (Some(a), Some(b)) if a.is_ascii() && b.is_ascii() => a.eq_ignore_ascii_case(b),
+                _ => false,
+            }
+        })
+    })
+}
+
+#[cfg(all(test, target_family = "windows"))]
+mod v26aj_scope_tests {
+    use super::v26aj_scope_matches as matches;
+    use std::path::Path;
+    #[test]
+    fn accepts_case_variant() {
+        assert!(matches(Path::new(r"W:\incoming\Folder\a.bin"), Path::new(r"w:\Incoming")));
+    }
+    #[test]
+    fn rejects_sibling() {
+        assert!(!matches(Path::new(r"W:\Incoming2\a.bin"), Path::new(r"W:\Incoming")));
+    }
+    #[test]
+    fn rejects_other_drive() {
+        assert!(!matches(Path::new(r"X:\Incoming\a.bin"), Path::new(r"W:\Incoming")));
+    }
+}
+'''
+m=m.replace(anchor,helper+anchor,1)
+n=m.count('f.path.starts_with(root)')
+if not 3<=n<=8:sys.exit(f"V26AJ_ABORT: engine match count {n}")
+m=m.replace('f.path.starts_with(root)','v26aj_scope_matches(&f.path, root)')
+if m.count('path.starts_with(d)')!=1:sys.exit("V26AJ_ABORT nested root anchor")
+m=m.replace('path.starts_with(d)','v26aj_scope_matches(&path, d)')
+for old,new,expected in [
+    ('entry.path.starts_with(root)','crate::tools::duplicate::v26aj_scope_matches(&entry.path, root)',2),
+    ('p.starts_with(d)','crate::tools::duplicate::v26aj_scope_matches(p, d)',1),
+]:
+    if s.count(old)!=expected:sys.exit(f"V26AJ_ABORT diagnostic anchor {old}: {s.count(old)}")
+    s=s.replace(old,new)
+# All preflights passed. No identity calculation, cache or deletion altered.
+mod_path.write_text(m,encoding="utf-8")
 p.write_text(s,encoding="utf-8")
-print("V26AI_OK: path representation counters added without altering identity decisions")
+print(f"V26AJ_OK: corrected {n} engine scope checks and corresponding diagnostic counters")
