@@ -29,7 +29,7 @@ change('    in-out property <int> source_add_menu: 0;',
        "visibility state")
 # Both the Search menu and the top source toolbar have identical commands.
 old='GuiState.bottom_panel_visibility = BottomPanelVisibility.Directories; root.classic_menu = 0;'
-change(old,'root.classic_source_visible = true; root.source_add_menu = 0; root.classic_menu = 0;', "source navigation",2)
+change(old,'root.classic_source_visible = true; root.source_add_menu = 0; root.classic_menu = 0;', "source navigation",3)
 # Add Folder and Exclude Folder currently open a mini choice menu, which can
 # still be used from the top toolbar. Opening it also activates the workspace.
 change('GuiState.bottom_panel_visibility = BottomPanelVisibility.Directories; root.source_add_menu = root.source_add_menu == 1 ? 0 : 1;',
