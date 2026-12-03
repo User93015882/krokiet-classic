@@ -64,6 +64,52 @@ safeguards remain. Inspired by AllDup organisation, without copying its artwork.
 - Maintain v26AJ 1,172 directory queries / 10,905 scoped candidate benchmark and
   target W:\Incoming scan duration near 60-80 seconds under comparable conditions.
 
+## Verified AllDup selection and file manager reference — 2026-12-03
+Source: user screenshots of AllDup 4.5.72 Search Result 'File content', Select
+menu, expanded duplicate group and File Manager. These are observed behaviour
+requirements, not claims that Krokiet implements them.
+
+### Result tree and selection
+- Expand/collapse duplicate group rows; group size, duplicate count and file
+  sizes shown in aligned columns; individual file rows carry checkboxes.
+- File focus/highlight must remain independent of checked/selected-for-action.
+- Implement equivalent menu hierarchy: Search Result, Columns, Filter, Groups,
+  Process Mode, Select, Deselect, Remove, File Protection, Toolbars, Options.
+- Visible Select-menu operations include: Select all; highlight all; select
+  within/outside a folder; duplicates within a selected folder; all except
+  first/last/newest/oldest in each group; only first/last; all except
+  smallest/largest; shortest/longest name or path; by name/path/size/date;
+  by match percentage; greatest image resolution; without hard links;
+  corrupted image/audio files; invert selection.
+- Implement each rule only with its actual semantics and tie-breaking tests.
+  Avoid misleading placeholder entries and avoid assuming unsupported modes.
+- Observed test: 2,582 groups, 5,604 total duplicate files, 3,022 checked
+  (5604 - 2582), compatible with retaining one unchecked file per group.
+  This is selection-only evidence, not approval to process files.
+
+### File Manager confirmation dialog
+- Preserve an explicit second, reviewable stage between marking results and
+  touching the filesystem.
+- Dialog header states number and total size of selected files.
+- Scope: all groups vs currently filtered groups; guard 'Do not process groups
+  with all files selected'.
+- Actions observed: Delete (secure delete optional), Recycle Bin, copy to
+  folder, move to folder, rename files.
+- Destination controls: backup folder, optional dated subfolder, preserve
+  relative folder structure when appropriate.
+- Additional options visible: shortcuts, hard links, remove processed files
+  from results, remove singleton groups, error handling, optional empty-folder
+  cleanup, optional action logging, post-operation behaviour.
+- These are acceptance criteria to plan and validate individually, NOT
+  authorisation to implement or enable destructive operations without robust
+  filesystem tests, prompts and explicit consent.
+- Protection must be enforced by the action executor; UI checks alone are
+  insufficient. Group survival invariants, symlink/hard-link identity,
+  network/NAS failures, retries and partial failures require fixtures.
+- Refuse execution when zero files are selected, selection is stale, paths
+  are protected, or processing would remove every copy in a protected group.
+  This is an additional Krokiet safeguard; do not attribute it to AllDup.
+
 ## Search results target
 - Full-width sortable multi-column tree/grid: grouped duplicates with expandable
   group rows; file row checkbox, filename, path, size, dates, hash, match information.
