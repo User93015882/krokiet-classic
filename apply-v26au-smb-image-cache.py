@@ -60,61 +60,64 @@ where
     G: Fn(&T) -> bool + Send + Sync,
 {''',
 "generic loader signature")
+# Integrate with the already-applied v26X cleanup, preserving its opt-in
+# BLAKE3-only remote probe shortcut; V26AU affects Similar Images only.
 change(
-'''        let effective_delete_outdated = delete_outdated_cache && should_clean;
-
-        vec_loaded_entries = vec_loaded_entries
-            .into_par_iter()
-            .filter(|file_entry| {
-                if !check_func(file_entry) {
-                    return false;
+'''        let v26x_skipped = std::sync::atomic::AtomicUsize::new(0);
+''',
+'''        let v26x_skipped = std::sync::atomic::AtomicUsize::new(0);
+        let v26au_reused = std::sync::atomic::AtomicUsize::new(0);
+        let v26au_disk_checks = std::sync::atomic::AtomicUsize::new(0);
+''',
+"v26X counters anchor")
+change(
+'''                if effective_delete_outdated {
+                    let skip_remote_probe = v26x_remote_root.as_ref().is_some_and(|root| file_entry.get_path().starts_with(root));
+                    if skip_remote_probe {
+                        v26x_skipped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    } else if !file_entry.get_path().exists() {
+                        return false;
+                    }
                 }
-
-                if effective_delete_outdated && !file_entry.get_path().exists() {
-                    return false;
-                }
-
-                true
-            })
-            .collect();''',
-'''        let effective_delete_outdated = delete_outdated_cache && should_clean;
-        let avoided_probes = std::sync::atomic::AtomicUsize::new(0);
-        let performed_probes = std::sync::atomic::AtomicUsize::new(0);
-
-        vec_loaded_entries = vec_loaded_entries
-            .into_par_iter()
-            .filter(|file_entry| {
-                // Reject changed size/mtime even if path was discovered.
-                if !check_func(file_entry) {
-                    return false;
-                }
-
-                if effective_delete_outdated {
+''',
+'''                if effective_delete_outdated {
+                    // V26AU_SMB_CACHE: successful traversal already verified
+                    // the same path; check_func above enforces size/mtime.
                     if already_seen_in_scan(file_entry) {
-                        avoided_probes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        v26au_reused.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     } else {
-                        performed_probes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if !file_entry.get_path().exists() {
-                            return false;
+                        // Unchanged v26X opt-in duplicate cache behaviour.
+                        let skip_remote_probe = v26x_remote_root.as_ref().is_some_and(|root| file_entry.get_path().starts_with(root));
+                        if skip_remote_probe {
+                            v26x_skipped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        } else {
+                            if cache_file_name.starts_with("cache_similar_images_") {
+                                v26au_disk_checks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            }
+                            if !file_entry.get_path().exists() {
+                                return false;
+                            }
                         }
                     }
                 }
-
-                true
-            })
-            .collect();
-
-        if cache_file_name.starts_with("cache_similar_images_") {
+''',
+"existing v26X cleanup branch")
+change(
+'''        if effective_delete_outdated && v26x_remote_root.is_some() {
+''',
+'''        if cache_file_name.starts_with("cache_similar_images_") {
             log::info!(
                 "NAS_DIAG_V26AU image_cache_validation cleanup={} reuse_traversal={} disk_exists_checks={} entries_before={} entries_after={}",
                 effective_delete_outdated,
-                avoided_probes.load(std::sync::atomic::Ordering::Relaxed),
-                performed_probes.load(std::sync::atomic::Ordering::Relaxed),
+                v26au_reused.load(std::sync::atomic::Ordering::Relaxed),
+                v26au_disk_checks.load(std::sync::atomic::Ordering::Relaxed),
                 initial_number_of_entries,
                 vec_loaded_entries.len()
             );
-        }''',
-"cache cleanup logic")
+        }
+        if effective_delete_outdated && v26x_remote_root.is_some() {
+''',
+"existing v26X diagnostics anchor")
 # Add tests directly inside cache module test suite to cover the entire loader.
 anchor='''    #[test]
     fn test_extract_loaded_cache() {'''
