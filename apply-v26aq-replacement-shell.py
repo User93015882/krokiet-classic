@@ -27,9 +27,10 @@ change('                text: "26AP\\nKrokiet\\n12.0.2";',
 change('    in-out property <int> source_add_menu: 0;',
        '    in-out property <int> source_add_menu: 0;\n    // V26AQ_REPLACEMENT_SHELL: source screen lives inside the main workspace.\n    in-out property <bool> classic_source_visible: false;',
        "visibility state")
-# Both the Search menu and the top source toolbar have identical commands.
+# The earlier v26AO patch already rewrote the two toolbar Add/Exclude
+# commands. Only the remaining Source Folders command uses this exact form.
 old='GuiState.bottom_panel_visibility = BottomPanelVisibility.Directories; root.classic_menu = 0;'
-change(old,'root.classic_source_visible = true; root.source_add_menu = 0; root.classic_menu = 0;', "source navigation",3)
+change(old,'root.classic_source_visible = true; root.source_add_menu = 0; root.classic_menu = 0;', "source navigation",1)
 # Add Folder and Exclude Folder currently open a mini choice menu, which can
 # still be used from the top toolbar. Opening it also activates the workspace.
 change('GuiState.bottom_panel_visibility = BottomPanelVisibility.Directories; root.source_add_menu = root.source_add_menu == 1 ? 0 : 1;',
