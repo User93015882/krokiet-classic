@@ -21,6 +21,9 @@ def change(old,new,label,n=1):
 change('import { BottomPanel } from "screens/bottom_panel.slint";',
        'import { BottomPanel } from "screens/bottom_panel.slint";\nimport { ClassicSourceWorkspace } from "screens/classic_source_workspace.slint";',
        "module import")
+change('                text: "26AP\\nKrokiet\\n12.0.2";',
+       '                text: "26AQ\\nKrokiet\\n12.0.2";',
+       "build version label")
 change('    in-out property <int> source_add_menu: 0;',
        '    in-out property <int> source_add_menu: 0;\n    // V26AQ_REPLACEMENT_SHELL: source screen lives inside the main workspace.\n    in-out property <bool> classic_source_visible: false;',
        "visibility state")
