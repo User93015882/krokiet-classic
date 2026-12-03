@@ -14,10 +14,10 @@ p=Path(sys.argv[1])/"czkawka_core/src/common/cache.rs"
 if not p.is_file():sys.exit("V26AU_ABORT: cache.rs missing")
 s=p.read_text(encoding="utf-8")
 if "V26AU_SMB_CACHE" in s:sys.exit("V26AU_ABORT: already applied")
-def change(old,new,name):
+def change(old,new,name,expected=1):
     global s
     hits=s.count(old)
-    if hits!=1:sys.exit(f"V26AU_ABORT: {name}: expected exactly 1 anchor; found {hits}; unchanged")
+    if hits!=expected:sys.exit(f"V26AU_ABORT: {name}: expected {expected} anchor(s); found {hits}; unchanged")
     s=s.replace(old,new,1)
 # Already present in the fully completed directory traversal; the cache
 # path key and both metadata fields match. No additional filesystem calls.
@@ -33,7 +33,7 @@ change(
     let (text_messages, vec_loaded_cache) =
         load_cache_from_file_generalized(cache_file_name, delete_outdated_cache, check_file, already_seen_in_scan);
     let Some(vec_loaded_entries) = vec_loaded_cache else {''',
-"by-path signature")
+"by-path signature",expected=2)
 change(
 '''    let (text_messages, vec_loaded_cache) = load_cache_from_file_generalized(cache_file_name, delete_outdated_cache, check_file);
     let Some(vec_loaded_entries) = vec_loaded_cache else {''',
