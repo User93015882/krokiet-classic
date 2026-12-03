@@ -378,6 +378,12 @@ jobs:
         working-directory: czkawka
         run: cargo test -p krokiet v26as_select_all_except_first
 
+      - name: Apply v2.6AT compact navigation without mascot
+        shell: pwsh
+        run: |
+          python .\apply-v26at-compact-navigation.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Verify modified source
         shell: pwsh
         run: |
@@ -413,7 +419,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26as.exe** for the AllDup-style group selection rules test.
+          - Rename a **copy** to **krokiet26at.exe** for the compact navigation and mascot removal test.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
