@@ -153,6 +153,9 @@ change("context",'''            border-radius: 5px;
 # Hide the old app's highly repetitive header after replacement shell; full tool navigation stays.
 change("main",'''                    text: "KROKIET  /  DUPLICATE FILE SEARCH";''','''                    text: "DUPLICATE FILES  /  RESULTS WORKSPACE";''',"workspace header")
 change("main",'''          text: "KROKIET CLASSIC";''','''          text: "DUPLICATE FINDER";''',"brand caption") if '          text: "KROKIET CLASSIC";' in data["main"] else None
-# Version stamp happens in workflow after the AU and AW stamps.
+# Stamp exact AX build label after the v26AW rollback step.
+change("main", 'text: "26AW\\nKrokiet\\n12.0.2";',
+               'text: "26AX\\nKrokiet\\n12.0.2";', "candidate label")
+
 for k,p in paths.items():p.write_text(data[k],encoding="utf-8")
 print("V26AX_OK: removed duplicate source/results strips, consolidated Selection and View menus, regrouped contextual actions; untouched scan model")
