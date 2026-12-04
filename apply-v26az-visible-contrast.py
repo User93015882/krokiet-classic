@@ -91,7 +91,7 @@ if s.count(imp)!=1:sys.exit("V26AZ_ABORT import anchor")
 s=s.replace(imp,imp+'\nimport { ClassicAccessibleMenuButton } from "components/classic_accessible_menu_button.slint";',1)
 # Strictly scope conversion to five top menu sections, not unrelated tool buttons.
 start=s.index('''        if root.classic_menu != 0: Rectangle {''')
-end=s.index('''        // Classic Krokiet toolbar:''',start)
+end=s.index('''        // V26AZ_HIGH_CONTRAST:''',start)
 chunk=s[start:end]
 n=len(re.findall(r'if root.classic_menu == [1-5]: Button \{',chunk))
 if n<10:sys.exit(f"V26AZ_ABORT found only {n} menu commands")
