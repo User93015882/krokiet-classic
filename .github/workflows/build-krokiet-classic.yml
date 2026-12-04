@@ -399,6 +399,17 @@ jobs:
         shell: pwsh
         run: python .\apply-v26au-version.py .\czkawka
 
+      - name: Apply v2.6AV expandable duplicate group tree
+        shell: pwsh
+        run: |
+          python .\apply-v26av-group-tree.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test v2.6AV group visibility and stable index regression
+        shell: pwsh
+        working-directory: czkawka
+        run: cargo test -p krokiet v26av_group_tree
+
       - name: Verify modified source
         shell: pwsh
         run: |
@@ -434,7 +445,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26au.exe** for the SMB Similar Images cache validation test.
+          - Rename a **copy** to **krokiet26av.exe** for the expandable duplicate-group results tree test.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
