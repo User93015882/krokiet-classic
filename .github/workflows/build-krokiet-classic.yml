@@ -409,6 +409,12 @@ jobs:
           if ($s.Split(@($old), [StringSplitOptions]::None).Count -ne 2) { throw "V26AW_ABORT: version marker not unique" }
           [System.IO.File]::WriteAllText($p, $s.Replace($old, $new))
 
+      - name: Apply v2.6AX unified AllDup-style menus and grouped context actions
+        shell: pwsh
+        run: |
+          python .\apply-v26ax-unified-menus.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Verify modified source
         shell: pwsh
         run: |
@@ -444,7 +450,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26aw.exe** for regression-free results-table verification after reverting the v2.6AV virtualised-row experiment.
+          - Rename a **copy** to **krokiet26ax.exe** for verifying consolidated Selection/View menus and grouped right-click actions.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
