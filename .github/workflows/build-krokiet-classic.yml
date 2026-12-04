@@ -399,6 +399,16 @@ jobs:
         shell: pwsh
         run: python .\apply-v26au-version.py .\czkawka
 
+      - name: Stamp v2.6AW rollback build label
+        shell: pwsh
+        run: |
+          $p = ".\czkawka\krokiet\ui\main_window.slint"
+          $s = [System.IO.File]::ReadAllText($p)
+          $old = '26AU\nKrokiet\n12.0.2'
+          $new = '26AW\nKrokiet\n12.0.2'
+          if ($s.Split(@($old), [StringSplitOptions]::None).Count -ne 2) { throw "V26AW_ABORT: version marker not unique" }
+          [System.IO.File]::WriteAllText($p, $s.Replace($old, $new))
+
       - name: Verify modified source
         shell: pwsh
         run: |
