@@ -106,6 +106,11 @@ view_action='''                if root.classic_menu == 2: ClassicAccessibleMenuB
                 }
 '''
 replace1(view_anchor,view_action+view_anchor,"view preview")
+# Keep the full native criteria list ON SCREEN. Previously a ~600px menu
+# was positioned above the main window by subtracting its entire height.
+replace1('''        y: parent.y + y_offset - self.all_items_height - 5px;''',
+         '''        y: max(8px, min(parent.y + y_offset, root.height - self.all_items_height - 12px));''',
+         "selection popup stays within visible window")
 replace1('text: "26BB\\nKrokiet\\n12.0.2";','text: "26BC\\nKrokiet\\n12.0.2";',"version")
 for token in ["SelectMode.SelectAllExceptNewest","SelectMode.SelectAllExceptOldest","SelectMode.SelectAllExceptShortestPath","SelectMode.InvertSelection","select_popup_window.show_popup();"]:
  if token not in s:sys.exit("V26BC_ABORT missing wired selection rule "+token)
