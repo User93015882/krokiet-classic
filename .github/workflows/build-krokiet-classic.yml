@@ -445,6 +445,12 @@ jobs:
           python .\apply-v26bc-alldup-menu-hierarchy.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply v2.6BD grouped selection criteria
+        shell: pwsh
+        run: |
+          python .\apply-v26bd-selection-menu.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Verify modified source
         shell: pwsh
         run: |
@@ -480,7 +486,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26bc.exe** for verifying direct top-level Select, Deselect, Search configuration and View menu access.
+          - Rename a **copy** to **krokiet26bd.exe** for verifying a consolidated top menu and grouped selection criteria.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
