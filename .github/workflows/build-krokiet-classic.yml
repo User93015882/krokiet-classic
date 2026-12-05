@@ -451,6 +451,12 @@ jobs:
           python .\apply-v26bd-selection-menu.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply v2.6BE visible preview and view toggles
+        shell: pwsh
+        run: |
+          python .\apply-v26be-view-toggles.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Verify modified source
         shell: pwsh
         run: |
@@ -486,7 +492,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26bd.exe** for verifying a consolidated top menu and grouped selection criteria.
+          - Rename a **copy** to **krokiet26be.exe** for verifying visible Preview/Folders/Options ON/OFF toggles and preserved selection groups.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
