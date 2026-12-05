@@ -433,6 +433,12 @@ jobs:
           python .\apply-v26ba-source-contrast.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply v2.6BB consolidated command ownership and results workspace
+        shell: pwsh
+        run: |
+          python .\apply-v26bb-consolidated-workspace.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Verify modified source
         shell: pwsh
         run: |
@@ -468,7 +474,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26ba.exe** for verifying readable Source Folders and Back to Results controls.
+          - Rename a **copy** to **krokiet26bb.exe** for verifying a single results ribbon, streamlined desktop menus and removal of the redundant bottom source-folder tray.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
