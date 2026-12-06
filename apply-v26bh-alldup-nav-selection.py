@@ -182,6 +182,6 @@ menu='''                // V26BH_GROUP_POSITION: genuinely implemented checked-s
                 }
 '''
 once("main",selection_anchor,menu+selection_anchor,"working selection menu entries")
-once("main",'text: "26BG\\\\nKrokiet\\\\n12.0.2";','text: "26BH\\\\nKrokiet\\\\n12.0.2";',"version marker")
+once("main",'text: "26BG\\nKrokiet\\n12.0.2";','text: "26BH\\nKrokiet\\n12.0.2";',"version marker")
 for name,p in paths.items():p.write_text(d[name],encoding="utf-8")
 print("V26BH_OK Help rightmost, compact About, group position selection rules plus Rust regression tests")
