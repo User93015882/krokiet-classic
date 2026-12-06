@@ -35,8 +35,13 @@ help_tab=s[start:end]
 s=s[:start]+s[end:]
 # Help is now the final control after the branded text, which is explicitly
 # followed by the parent row's closure.
-i=s.find('text: "RESULTS WORKSPACE";')
-if i<0:sys.exit("V26BH_ABORT branded menu row absent")
+# v2.6BE retains DUPLICATE FINDER when that was the incoming brand.
+# Require exactly one supported label, rather than accepting an arbitrary row.
+brand_labels = ('text: "RESULTS WORKSPACE";', 'text: "DUPLICATE FINDER";')
+brand_matches = [label for label in brand_labels if s.count(label) == 1]
+if len(brand_matches) != 1 or sum(s.count(label) for label in brand_labels) != 1:
+ sys.exit("V26BH_ABORT branded menu row absent or ambiguous")
+i=s.index(brand_matches[0])
 j=s.rfind('                Text {',0,i)
 if j<0:sys.exit("V26BH_ABORT brand Text start")
 depth=0;k=-1
