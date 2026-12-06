@@ -469,6 +469,17 @@ jobs:
           python .\apply-v26bg-alldup-shell.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply v2.6BH Help-last layout and AllDup group position selection
+        shell: pwsh
+        run: |
+          python .\apply-v26bh-alldup-nav-selection.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test v2.6BH group-position selection rules
+        shell: pwsh
+        working-directory: czkawka
+        run: cargo test -p krokiet v26bh_select_position
+
       - name: Verify modified source
         shell: pwsh
         run: |
@@ -504,7 +515,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26bg.exe** for verifying removal of the Krokiet sidebar, full Search Method chooser, and preserved results.
+          - Rename a **copy** to **krokiet26bh.exe** for verifying rightmost Help, compact About and real file-position selection rules.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
