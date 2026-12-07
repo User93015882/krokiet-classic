@@ -480,6 +480,12 @@ jobs:
         working-directory: czkawka
         run: cargo test -p krokiet v26bh_select_position
 
+      - name: Apply v2.6BI Source Folders screen-one replacement
+        shell: pwsh
+        run: |
+          python .\apply-v26bi-source-folders-screen.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Verify modified source
         shell: pwsh
         run: |
@@ -515,7 +521,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26bh.exe** for verifying rightmost Help, compact About and real file-position selection rules.
+          - Rename a **copy** to **krokiet26bi.exe** for verifying the native AllDup-style Source Folders workspace and preserved path handlers.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
