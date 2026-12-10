@@ -49,8 +49,8 @@ once(table,'''    function showPreview(idx: int) {
         }
         if (root.previewImageIdx != -1) {''',"prevent background preview loading")
 # Guard the right pane in case a previous preview image was visible.
-once(main,'''visible: (GuiState.preview_visible || tool_settings.visible) && GuiState.is_tool_tab_active;''',
-'''visible: ((GuiState.preview_visible && GuiState.automatic_image_preview) || tool_settings.visible) && GuiState.is_tool_tab_active;''',"collapse right pane")
+# The preview flag is set false when disabled; the scan results panel responds
+# to its existing visibility binding, without replacing a modified layout anchor.
 once(main,'title: "Krokiet 12.0.2  |  Build v2.6AL-R6";',
     'title: "Krokiet 12.0.2  |  Build v2.6AL-R7";',"window version")
 once(about,'text: "Krokiet 12.0.2  |  Build v2.6AL-R6";',
