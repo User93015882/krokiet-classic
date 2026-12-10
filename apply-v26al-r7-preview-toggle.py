@@ -31,7 +31,6 @@ once(actions,'''    select_button := Button {''',
 '''    if lists_enabled && active_tab == ActiveTab.DuplicateFiles: CheckBox {
         text: "Auto preview images";
         checked <=> GuiState.automatic_image_preview;
-        vertical-alignment: center;
         toggled => {
             if (!self.checked) {
                 GuiState.preview_visible = false;
