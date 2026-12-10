@@ -66,7 +66,7 @@ fn krokiet_r5_blake3_does_not_equate_equal_size_with_equal_content() {
     fs::create_dir(root.join("nested")).unwrap();
     fs::write(root.join("copy_a.bin"), b"same-content-2026").unwrap();
     fs::write(root.join("nested").join("copy_b.bin"), b"same-content-2026").unwrap();
-    fs::write(root.join("different.bin"), b"other-content-26").unwrap();
+    fs::write(root.join("different.bin"), b"other-content-267").unwrap();
     assert_eq!(fs::metadata(root.join("copy_a.bin")).unwrap().len(),
                fs::metadata(root.join("different.bin")).unwrap().len());
     let params = DuplicateFinderParameters::new(CheckingMethod::Hash, HashType::Blake3, true, 0, 0, true);
@@ -102,7 +102,7 @@ fn krokiet_r5_three_identical_files_form_single_group() {
 }
 '''
 # Validate fixture lengths before committing.
-assert len(b"same-content-2026")==len(b"other-content-26")
+assert len(b"same-content-2026")==len(b"other-content-267")
 change(main,'title: "Krokiet 12.0.2  |  Build v2.6AL-R4";',
     'title: "Krokiet 12.0.2  |  Build v2.6AL-R5";',"title")
 change(about,'text: "Krokiet 12.0.2  |  Build v2.6AL-R4";',
