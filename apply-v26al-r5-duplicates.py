@@ -69,7 +69,7 @@ fn krokiet_r5_blake3_does_not_equate_equal_size_with_equal_content() {
     fs::write(root.join("different.bin"), b"other-content-267").unwrap();
     assert_eq!(fs::metadata(root.join("copy_a.bin")).unwrap().len(),
                fs::metadata(root.join("different.bin")).unwrap().len());
-    let params = DuplicateFinderParameters::new(CheckingMethod::Hash, HashType::Blake3, true, 0, 0, true);
+    let params = DuplicateFinderParameters::new(CheckingMethod::Hash, HashType::Blake3, false, 0, 0, true);
     let mut finder = DuplicateFinder::new(params);
     finder.set_included_paths(vec![root.to_path_buf()]);
     finder.set_recursive_search(true);
