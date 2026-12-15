@@ -39,6 +39,9 @@ once(actions,'''    select_button := Button {''',
     }
 
     select_button := Button {''',"toolbar preview checkbox")
+once(table,'import { Callabler } from "../globals/callabler.slint";',
+'''import { Callabler } from "../globals/callabler.slint";
+import { GuiState } from "../globals/gui_state.slint";''',"import preview state into results component")
 once(table,'''    function showPreview(idx: int) {
         if (root.previewImageIdx != -1) {''',
 '''    function showPreview(idx: int) {
