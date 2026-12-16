@@ -452,9 +452,11 @@ jobs:
       - name: Stage R13 test executable
         shell: pwsh
         run: |
-          $binary = Get-ChildItem '.\czkawka\target\debug\deps\czkawka_core-*.exe' |
+          $binary = Get-ChildItem '.\czkawka\target\debug' -Recurse -File -Filter 'czkawka_core-*.exe' |
+            Where-Object { $_.FullName -match '(\\deps\\|\\out\\)' } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $binary) { throw "No compiled R13 Rust integration test binary" }
+          Write-Host "Packaging Rust fixture binary: $($binary.FullName)"
           New-Item -ItemType Directory 'release-staging' -Force | Out-Null
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r13-czkawka-core-tests.exe' -Force
 
