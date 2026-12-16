@@ -33,6 +33,21 @@ jobs:
       - name: Check out wrapper repository
         uses: actions/checkout@v4
 
+      - name: Validate R15 PowerShell fault-runner syntax
+        shell: pwsh
+        run: |
+          $scripts = @('scripts/nas-benchmark/R15-Test.ps1')
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) {
+              $errors | ForEach-Object { Write-Host $_.ToString() }
+              throw "PowerShell parser rejected $script"
+            }
+          }
+          Write-Host 'R15 PowerShell syntax passed'
+
       - name: Clone upstream Czkawka (pinned 12.0.2)
         shell: pwsh
         run: |
