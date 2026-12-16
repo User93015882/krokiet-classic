@@ -56,6 +56,9 @@ fn v26al_r13_smb_fixture_test() {
     finder.set_recursive_search(true);
     finder.set_minimal_file_size(0);
     finder.set_use_cache(false);
+    // R13_FIX: hard-link exclusion is disabled by default in CommonToolData.
+    finder.set_hide_hard_links(true);
+    assert!(finder.get_hide_hard_links(), "hard-link exclusion must be active");
     finder.search(&Arc::new(AtomicBool::new(false)), None);
     let result = finder.get_information();
     assert_eq!(result.number_of_groups_by_hash, 1,
@@ -74,6 +77,8 @@ fn v26al_r13_smb_fixture_test() {
     second.set_recursive_search(true);
     second.set_minimal_file_size(0);
     second.set_use_cache(false);
+    second.set_hide_hard_links(true);
+    assert!(second.get_hide_hard_links(), "hard-link exclusion must remain active");
     second.search(&Arc::new(AtomicBool::new(false)), None);
     assert_eq!(second.get_information().number_of_groups_by_hash, usize::from(hardlink_created) * 0,
         "sequentially modified files must not reuse old duplicate results");
