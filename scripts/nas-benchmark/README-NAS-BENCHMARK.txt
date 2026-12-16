@@ -1,4 +1,4 @@
-Krokiet Classic v2.6AL-R11-NAS: identified performance benchmark candidate
+Krokiet Classic v2.6AL-R12-NAS: result-parity validation candidate
 ============================================================
 Purpose: Evaluate faster hard-link identity lookups on the Synology SMB
 share W:\Incoming. This is a controlled test, NOT a validated performance
@@ -65,3 +65,16 @@ R11 logging additions:
   candidate counts and whether identity lookup roots matched actual paths.
 - Logs never include NAS filenames or absolute folder paths in these markers.
 - last_scan_report.txt is overwritten after each scan. Save it before the next.
+
+R12 RESULT-PARITY VALIDATION (first priority)
+- Run only 01-baseline.cmd and 03-directory-identity-experimental.cmd
+  once each with identical W:\Incoming source and scan settings.
+- R12 logs a BLAKE3 digest of the FINAL groups AND their exact file membership
+  to krokiet.log (NAS_RESULT_PARITY) and append-only duplicate_parity.log.
+- The digest includes paths internally but NO filenames or paths are printed.
+- Both runs MUST have identical group count, group-member count AND digest.
+- If they differ, STOP: directory identity is not yet approved.
+- Upload duplicate_parity.log and krokiet.log together with the two saved
+  last_scan_report.txt files. The log includes launcher mode and run_id.
+- No deletion, moves or hardlink actions until equivalence is proven.
+- No re-run of all nine performance benchmarks is required for parity.
