@@ -96,3 +96,18 @@ R13 ONE-CLICK SMB FIXTURE CHECK
 - Such destructive/fault-injection cases require a separate isolated SMB share
   and test account. Never use production share credentials for ACL sabotage.
 - Keep R12/R11 as a fallback; do not delete any user duplicates based on tests.
+
+R14 AUTOMATED RESILIENCE CHECKS (DISPOSABLE ONLY)
+- Double-click R14-Test.cmd after extracting the entire release ZIP.
+- The runner automatically creates and deletes only its temporary fixtures
+  beneath W:\Incoming. No user-created test files or manual GUI scans required.
+- Runs the R13 true-hardlink/no-cache checks plus three new checks in both
+  baseline and directory modes: file removed after path discovery, parent
+  directory renamed after path discovery, and delete/recreate between scans.
+- R14-results contains time-stamped TXT and JSON status outputs.
+- The file/parent failures are deterministic missing-path simulations, NOT
+  a real SMB network disconnect or SMB ACL permission-denied condition.
+- Real network disconnect, ACL denial and a mid-enumeration race remain
+  NOT_TESTED; require controlled isolated share and test account.
+- Do not disconnect W: or alter the real share's ACLs for these tests.
+- R13 and R12 remain available as already tested fallback builds.
