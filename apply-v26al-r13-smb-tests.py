@@ -84,5 +84,19 @@ fn v26al_r13_smb_fixture_test() {
 # with different byte literals? The test above sets b exactly c -> should be one
 # group. Instead make b unique, keeping same length.
 s=s.replace('fs::write(&b, b"R13 different bytes 2026 - content B").unwrap();','fs::write(&b, b"R13 distinct! bytes 2026 - content C").unwrap();')
+# Label the R13 validation package distinctly from the R12 release candidate.
+ui_replacements = [
+    ("krokiet/ui/main_window.slint", 'Build v2.6AL-R12-NAS', 'Build v2.6AL-R13-NAS'),
+    ("krokiet/ui/screens/about.slint", 'Build v2.6AL-R12-NAS', 'Build v2.6AL-R13-NAS'),
+    ("krokiet/ui/popups/popup_search_method_r2.slint", 'Build v2.6AL-R12-NAS', 'Build v2.6AL-R13-NAS'),
+]
+changes = []
+for relative, old, new in ui_replacements:
+    f = root/relative
+    if not f.is_file():sys.exit("R13_ABORT missing UI file "+relative)
+    data = f.read_text(encoding="utf-8")
+    if data.count(old) != 1:sys.exit("R13_ABORT version label mismatch "+relative)
+    changes.append((f,data.replace(old,new,1)))
 p.write_text(s,encoding="utf-8")
+for f,data in changes:f.write_text(data,encoding="utf-8")
 print("R13_SMB_TESTS_OK: integrated real duplicate engine and temporary fixtures")
