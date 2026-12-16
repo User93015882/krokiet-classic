@@ -78,3 +78,21 @@ R12 RESULT-PARITY VALIDATION (first priority)
   last_scan_report.txt files. The log includes launcher mode and run_id.
 - No deletion, moves or hardlink actions until equivalence is proven.
 - No re-run of all nine performance benchmarks is required for parity.
+
+R13 ONE-CLICK SMB FIXTURE CHECK
+- Extract the entire inner release ZIP to a local Windows folder.
+- Double-click R13-Test.cmd with W:\Incoming mapped and reachable.
+- It runs the R13 Rust duplicate engine test executable without opening the GUI.
+- Two temporary fixture directories are created under W:\Incoming in sequence,
+  and TempDir cleanup removes only those freshly created child directories.
+- The fixture contains separate identical files, same-size different-content
+  files, and, if SMB permits creating one, a real Windows hard link.
+- Both baseline and directory-identity modes are tested independently with
+  cache disabled, followed by a second scan after a controlled content change.
+- R13-results\R13-*.txt and .json provide full pass/fail and SKIP reporting.
+- Hardlink unsupported by the SMB server = SKIPPED, NOT a hardlink test pass.
+- This version DOES NOT disconnect the share, modify ACLs or deterministically
+  trigger a mid-enumeration race: those conditions remain NOT_TESTED.
+- Such destructive/fault-injection cases require a separate isolated SMB share
+  and test account. Never use production share credentials for ACL sabotage.
+- Keep R12/R11 as a fallback; do not delete any user duplicates based on tests.
