@@ -34,7 +34,14 @@ try {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw 'R15 needs Administrator rights to create/remove its own isolated SMB share. Run R15-Test.cmd and accept the UAC prompt.'
+        Record 'Requesting administrator approval for isolated localhost SMB share creation.'
+        $childArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File', ('"' + $PSCommandPath + '"'))
+        $child = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $childArgs -Wait -PassThru -ErrorAction Stop
+        $state.summary = 'ELEVATION_DELEGATED_TO_CHILD'
+        $state.cleanup = 'DELEGATED'
+        if ($child.ExitCode -ne 0) { throw "Elevated R15 runner exited with status $($child.ExitCode)" }
+        Record 'Elevated runner finished. Use the latest R15-results JSON report.'
+        return
     }
     foreach ($command in @('New-SmbShare','Remove-SmbShare','Get-SmbShare','Block-SmbShareAccess','Unblock-SmbShareAccess')) {
         if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
