@@ -1,4 +1,4 @@
-Krokiet Classic v2.6AL-R10-NAS: performance test candidate
+Krokiet Classic v2.6AL-R11-NAS: identified performance benchmark candidate
 ============================================================
 Purpose: Evaluate faster hard-link identity lookups on the Synology SMB
 share W:\Incoming. This is a controlled test, NOT a validated performance
@@ -24,14 +24,19 @@ TEST PROTOCOL (do not run builds in parallel):
 2. Make a backup of any settings important to you. DO NOT select/delete/move
    duplicate results during comparison.
 3. Close Krokiet completely between runs. Launch each candidate separately.
-4. Record scan total, CollectingFiles(Size), Duplicate(HidingHardLinks),
+4. Note the BENCHMARK_START run_id and requested/configured mode in scan_stages.log.
+   Cross-check NAS_BENCHMARK_CONFIG in krokiet.log and the Benchmark
+   configuration line in last_scan_report.txt. The run ID is shared across
+   logs from the same launcher session; restart launcher for each run.
+   A label_matches=false line indicates a wrongly configured test.
+5. Record scan total, CollectingFiles(Size), Duplicate(HidingHardLinks),
    duplicate file/group counts and warnings, using scan_stages.log,
    krokiet.log, and last_scan_report.txt. Note whether W: was accessible.
-5. Repeat each mode at least twice, preferably in alternating order. NAS
+6. Repeat each mode at least three times, preferably in alternating order. NAS
    caching, other NAS workloads and Windows SMB cache affect timings.
-6. All three modes must produce the same duplicate grouping and candidate
+7. All three modes must produce the same duplicate grouping and candidate
    counts. If different, discontinue the experimental mode immediately.
-7. Do not treat a shorter scan or successful Windows CI build as proof that
+8. Do not treat a shorter scan or successful Windows CI build as proof that
    hardlink identity on Synology SMB is correct.
 
 Current baseline from 2026-12-15: 89,074 files collected; 10,740 hardlink
@@ -50,3 +55,13 @@ Safety:
   the launchers so the test settings are applied.
 - Windows local NTFS hardlink identity parity is tested by CI. Synology SMB
   parity can only be established against real NAS data with the above tests.
+
+R11 logging additions:
+- Every benchmark launcher identifies baseline / direct / directory.
+- Each launcher generates a unique run ID; do one scan per launch.
+- stage log: BENCHMARK_START with run ID, mode, PID and active switches.
+- last_scan_report.txt: benchmark configuration near the top.
+- krokiet.log: NAS_BENCHMARK_CONFIG with requested vs effective mode,
+  candidate counts and whether identity lookup roots matched actual paths.
+- Logs never include NAS filenames or absolute folder paths in these markers.
+- last_scan_report.txt is overwritten after each scan. Save it before the next.
