@@ -39,9 +39,28 @@ try {
     if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue)) {
         throw 'Microsoft Defender cmdlets unavailable; verification cannot proceed'
     }
-    Write-Host 'Refreshing Microsoft Defender signatures...'
-    Update-MpSignature -ErrorAction Stop
-    $status = Get-MpComputerStatus -ErrorAction Stop
+    # GitHub-hosted Windows runners occasionally return transient RPC errors
+    # while Defender services initialise. Retry only the refresh/status probes.
+    # Never skip antivirus, threat checks, hash verification or failure gating.
+    $status = $null
+    $defenderReady = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            Write-Host "Refreshing Microsoft Defender signatures (attempt $attempt of 3)..."
+            Update-MpSignature -ErrorAction Stop
+            $status = Get-MpComputerStatus -ErrorAction Stop
+            $defenderReady = $true
+            break
+        } catch {
+            Write-Host "Defender refresh/status probe attempt $attempt failed: $($_.Exception.Message)"
+            if ($attempt -lt 3) {
+                Start-Sleep -Seconds (10 * $attempt)
+            }
+        }
+    }
+    if (-not $defenderReady -or $null -eq $status) {
+        throw 'Microsoft Defender signature refresh/status unavailable after three attempts; verification must fail closed'
+    }
     $status | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated |
         Format-List | Out-String | Write-Host
     if (-not $status.AMServiceEnabled -or -not $status.AntivirusEnabled) {
