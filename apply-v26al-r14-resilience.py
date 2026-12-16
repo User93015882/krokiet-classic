@@ -20,7 +20,13 @@ s+=r'''
 fn v26al_r14_identity_missing_file_is_not_silently_discarded() {
     use crate::common::model::FileEntry;
     use crate::tools::duplicate::{filter_hard_links_profiled, V26MDirectoryCache};
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = if let Some(parent) = std::env::var_os("KROKIET_R13_FIXTURE_PARENT") {
+        assert_eq!(std::env::var("KROKIET_R13_ACK").as_deref(), Ok("disposable-fixtures-only"));
+        tempfile::Builder::new().prefix("krokiet-r14-resilience-")
+            .tempdir_in(std::path::PathBuf::from(parent)).unwrap()
+    } else {
+        tempfile::TempDir::new().unwrap()
+    };
     let good = tmp.path().join("good.dat");
     let absent = tmp.path().join("absent.dat");
     fs::write(&good, b"R14 synthetic file").unwrap();
@@ -40,7 +46,13 @@ fn v26al_r14_identity_missing_file_is_not_silently_discarded() {
 fn v26al_r14_identity_unavailable_parent_is_not_silently_discarded() {
     use crate::common::model::FileEntry;
     use crate::tools::duplicate::{filter_hard_links_profiled, V26MDirectoryCache};
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = if let Some(parent) = std::env::var_os("KROKIET_R13_FIXTURE_PARENT") {
+        assert_eq!(std::env::var("KROKIET_R13_ACK").as_deref(), Ok("disposable-fixtures-only"));
+        tempfile::Builder::new().prefix("krokiet-r14-resilience-")
+            .tempdir_in(std::path::PathBuf::from(parent)).unwrap()
+    } else {
+        tempfile::TempDir::new().unwrap()
+    };
     let folder = tmp.path().join("original_parent");
     let renamed = tmp.path().join("renamed_parent");
     fs::create_dir(&folder).unwrap();
@@ -61,7 +73,13 @@ fn v26al_r14_identity_unavailable_parent_is_not_silently_discarded() {
 #[test]
 fn v26al_r14_scan_after_delete_and_recreate_has_no_stale_duplicate() {
     use crate::common::traits::Search;
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = if let Some(parent) = std::env::var_os("KROKIET_R13_FIXTURE_PARENT") {
+        assert_eq!(std::env::var("KROKIET_R13_ACK").as_deref(), Ok("disposable-fixtures-only"));
+        tempfile::Builder::new().prefix("krokiet-r14-resilience-")
+            .tempdir_in(std::path::PathBuf::from(parent)).unwrap()
+    } else {
+        tempfile::TempDir::new().unwrap()
+    };
     let a = tmp.path().join("a.dat");
     let b = tmp.path().join("b.dat");
     fs::write(&a, b"same-for-first-scan").unwrap();
