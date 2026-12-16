@@ -111,3 +111,15 @@ R14 AUTOMATED RESILIENCE CHECKS (DISPOSABLE ONLY)
   NOT_TESTED; require controlled isolated share and test account.
 - Do not disconnect W: or alter the real share's ACLs for these tests.
 - R13 and R12 remain available as already tested fallback builds.
+
+R15 CONTROLLED LOCALHOST SMB FAULT TEST (ADMIN APPROVAL REQUIRED)
+- Extract the release ZIP and double-click R15-Test.cmd; accept the UAC prompt.
+- Creates an isolated, uniquely named Windows TEMP SMB share for the current account.
+- Does not touch W:, Synology shares, existing mappings or production file ACLs.
+- Exercises SMB access, duplicate scanning, concurrent-write smoke, share permission
+  block and unblock, share removal and recreation, and a recovery scan.
+- Results go to R15-results as timestamped TXT and JSON. Check cleanup=PASS.
+- Permission denial that cannot be enforced must be labelled NOT_EXERCISED.
+- This does NOT validate scan-wide UI warnings for interruptions that occur
+  exactly during directory enumeration; those cases remain NOT_TESTED.
+- This is a test-only candidate, not permission to delete any duplicates.
