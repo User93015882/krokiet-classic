@@ -409,6 +409,21 @@ jobs:
           python .\apply-v26al-r12-result-parity.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply v2.6AL-R13 automated SMB fixture tests
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r13-smb-tests.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test R13 fixture on Windows local filesystem
+        shell: pwsh
+        working-directory: czkawka
+        run: |
+          $env:KROKIET_R13_FIXTURE_PARENT = $env:TEMP
+          $env:KROKIET_R13_ACK = 'disposable-fixtures-only'
+          cargo test -p czkawka_core v26al_r13_smb_fixture_test --lib -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Test final duplicate membership fingerprint stability
         shell: pwsh
         working-directory: czkawka
@@ -434,13 +449,22 @@ jobs:
         working-directory: czkawka
         run: cargo build --release -p krokiet
 
+      - name: Stage R13 test executable
+        shell: pwsh
+        run: |
+          $binary = Get-ChildItem '.\czkawka\target\debug\deps\czkawka_core-*.exe' |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $binary) { throw "No compiled R13 Rust integration test binary" }
+          New-Item -ItemType Directory 'release-staging' -Force | Out-Null
+          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r13-czkawka-core-tests.exe' -Force
+
       - name: Package three explicit NAS benchmark launchers
         shell: pwsh
         run: |
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -483,7 +507,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26al-r12-nas.exe** for the isolated NAS identity benchmark; use the supplied .cmd launchers.
+          - Rename a **copy** to **krokiet26al-r13-nas.exe** for the isolated NAS identity benchmark; use the supplied .cmd launchers.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
