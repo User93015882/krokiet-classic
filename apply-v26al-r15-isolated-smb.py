@@ -64,6 +64,57 @@ fn v26al_r15_isolated_smb_fault_probe() {
     }
 }
 '''
+# Add a controlled concurrent-write smoke test; no parity claim on unstable data.
+s+=r'''
+
+#[cfg(target_family = "windows")]
+#[test]
+fn v26al_r15_concurrent_modification_smoke() {
+    use crate::common::traits::Search;
+    use std::sync::atomic::{AtomicUsize,Ordering};
+    use std::time::Duration;
+    let Some(root)=std::env::var_os("KROKIET_R15_UNC_ROOT") else {
+        println!("R15_SKIPPED no local SMB share");return;
+    };
+    if std::env::var("KROKIET_R15_EXPECT").as_deref()!=Ok("available") {
+        println!("R15_SKIPPED churn requires available share");return;
+    }
+    assert_eq!(std::env::var("KROKIET_R15_ACK").as_deref(),Ok("isolated-local-share-only"));
+    let base=std::path::PathBuf::from(root);
+    assert!(base.to_string_lossy().starts_with(r"\\localhost\KrokietR15_"));
+    let tmp=tempfile::Builder::new().prefix("r15-churn-").tempdir_in(&base).unwrap();
+    let path=tmp.path();
+    for i in 0..1200 {
+        fs::write(path.join(format!("fixture_{i:04}.dat")),vec![b'x';256]).unwrap();
+    }
+    let target=path.join("fixture_0000.dat");
+    let active=Arc::new(AtomicBool::new(true));
+    let writes=Arc::new(AtomicUsize::new(0));
+    let running=active.clone();
+    let counter=writes.clone();
+    let worker=std::thread::spawn(move||{
+        while running.load(Ordering::Relaxed) {
+            if fs::write(&target,vec![b'z';256]).is_ok() {
+                counter.fetch_add(1,Ordering::Relaxed);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    });
+    let mut scanner=DuplicateFinder::new(DuplicateFinderParameters::new(
+        CheckingMethod::Hash,HashType::Blake3,false,0,0,true));
+    scanner.set_included_paths(vec![path.to_path_buf()]);
+    scanner.set_use_cache(false);
+    scanner.set_hide_hard_links(true);
+    scanner.set_minimal_file_size(0);
+    scanner.set_recursive_search(true);
+    scanner.search(&Arc::new(AtomicBool::new(false)),None);
+    active.store(false,Ordering::Relaxed);
+    worker.join().unwrap();
+    assert!(writes.load(Ordering::Relaxed)>0,"no concurrent writes took place");
+    println!("R15_PASS CONCURRENT_CHURN_SMOKE writes={} scanner_returned=true; no stable-result parity asserted",
+        writes.load(Ordering::Relaxed));
+}
+'''
 p.write_text(s,encoding="utf-8")
 labels=[
 ("krokiet/ui/main_window.slint",'Build v2.6AL-R14-NAS','Build v2.6AL-R15-NAS'),
