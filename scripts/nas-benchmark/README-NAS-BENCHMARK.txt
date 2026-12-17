@@ -147,7 +147,7 @@ R17 SAFE SYNOLOGY MAPPED-DRIVE ENUMERATION TEST
   the Win32_LogicalDisk ProviderName and refuses unknown mappings.
 - Double-click R17-Test.cmd; NO administrative credentials or UAC needed.
 - A disposable W:\Krokiet_R17_Test_<random> folder is created automatically,
-  filled with 1500 tiny files, and owned by a unique marker token.
+  filled with 1,000 disposable files (20 duplicate groups of 10 files and 800 unique files), and owned by a unique marker token.
 - Rust test executable uses the R16 test-only native directory-query gate,
   pausing after the first successful GetFileInformationByHandleEx batch.
 - While paused, the launcher removes one disposable test file, then in a
