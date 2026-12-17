@@ -78,8 +78,10 @@ try{
         Remove-Item -LiteralPath (Join-Path $root 'fixture_0000.dat') -Force -ErrorAction Stop
         Note 'R17_DELETE applied to fixture_0000.dat inside owned test folder'
       }elseif($mode -eq 'mutate'){
+        $changed=[byte[]]::new(64)
+        [Array]::Fill($changed,[byte]97)
         for($i=0;$i -lt 100;$i++){
-          [IO.File]::WriteAllBytes((Join-Path $root ('fixture_{0:d4}.dat' -f $i)),([byte[]](,97)*64))
+          [IO.File]::WriteAllBytes((Join-Path $root ('fixture_{0:d4}.dat' -f $i)),$changed)
         }
         Note 'R17_MUTATE 100 disposable fixture files rewritten while native query paused'
       }else{throw 'Unexpected R17 test mode'}
@@ -165,4 +167,4 @@ try{
    Remove-Item "Env:$key" -ErrorAction SilentlyContinue
  }
 }
-if($state.summary -eq 'FAILED' -or $state.summary -eq 'FAILED_CLEANUP'){exit 1}
+if($state.summary -ne 'PASS_MAPPED_NAS_MUTATION_TESTS' -or $state.cleanup -ne 'PASS'){exit 1}
