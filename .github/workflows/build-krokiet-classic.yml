@@ -517,6 +517,32 @@ jobs:
             throw "R17 PowerShell syntax invalid"
           }
 
+      - name: Apply R18 exact Synology result-parity regression
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r18-synology-parity.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Compile R18 exact-result parity test
+        shell: pwsh
+        working-directory: czkawka
+        run: |
+          cargo test -p czkawka_core v26al_r18_ --lib -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Validate R18 PowerShell parity runner syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path 'scripts/nas-benchmark/R18-Test.ps1'),
+            [ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host $_.ToString() }
+            throw 'R18 PowerShell syntax error'
+          }
+
       - name: Test final duplicate membership fingerprint stability
         shell: pwsh
         working-directory: czkawka
@@ -556,6 +582,7 @@ jobs:
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r15-czkawka-core-tests.exe' -Force
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r16-czkawka-core-tests.exe' -Force
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r17-czkawka-core-tests.exe' -Force
+          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r18-czkawka-core-tests.exe' -Force
 
       - name: Package three explicit NAS benchmark launchers
         shell: pwsh
@@ -563,7 +590,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -606,7 +633,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26al-r17-nas.exe** for the isolated NAS identity benchmark; use the supplied .cmd launchers.
+          - Rename a **copy** to **krokiet26al-r18-nas.exe** for the isolated NAS identity benchmark; use the supplied .cmd launchers.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
