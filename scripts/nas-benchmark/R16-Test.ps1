@@ -98,6 +98,9 @@ try {
           $denial=$null
           try{$null=[IO.File]::ReadAllBytes((Join-Path $unc 'fixture_0000.dat'))}catch{$denial=$_.Exception}
           if($null -eq $denial){throw 'Permission denial not enforced; cannot claim success'}
+          if(-not ($denial -is [System.UnauthorizedAccessException] -or $denial.HResult -eq -2147024891)){
+            throw "SMB access failed with $($denial.GetType().Name), not a verified access-denied condition"
+          }
           Note "R16_DENIAL_APPLIED error=$($denial.GetType().Name) while enumeration paused."
         } elseif($mode -eq 'mutate'){
           for($i=0;$i -lt 100;$i++){
