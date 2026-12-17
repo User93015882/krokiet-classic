@@ -183,3 +183,27 @@ R18 EXACT FULL DUPLICATE-GROUP PARITY (REAL SYNOLOGY DATA SHARE)
 - This test is a static-fixture result-equivalence check; no permission
   changes, share removal, race injection, changes to production files,
   or performance conclusions. Directory Identity remains opt-in.
+
+R19 REAL-WORLD SYNOLOGY READ-ONLY BENCHMARK / RELEASE-CANDIDATE CHECK
+- W: MUST map to exactly \\192.168.45.21\data, with W:\Incoming
+  accessible as a folder. Otherwise R19 refuses to run.
+- Double-click R19-Test.cmd from the extracted complete release package.
+- R19 does NOT create test files, directories or shares on the NAS. It does
+  NOT modify, remove, rename, move or write any files under W:\Incoming.
+- Runs exactly six real DuplicateFinder BLAKE3 scans with cache disabled:
+  baseline, directory, directory, baseline, baseline, directory.
+- Independent scanner process for every run. Settings are applied by the
+  PowerShell host BEFORE each process starts.
+- Scan includes W:\Incoming recursively, with minimal size 0 and hard-link
+  hiding enabled; user GUI-specific exclusions and settings may differ.
+- For each run, records full canonical duplicate-group membership digest,
+  group counts, member counts, additional copy counts, scan and wall times.
+- Stops on any scan error or parity mismatch (including a changed dataset).
+  A mismatch is NOT proof the optimiser is wrong if production files changed.
+- Only reports median speedup after all SIX results match exactly.
+  Do not extrapolate one benchmark to the general population of NAS devices.
+- Reports: R19-results\R19-*.txt and .json, plus per-run stdout/stderr.
+- The scanner writes logs and results only to local Windows paths. Do not
+  run deletion/move tools or deliberately modify the dataset during R19.
+- This is independent, read-only performance evidence, NOT automatic approval
+  to enable the directory optimisation globally or permanently.
