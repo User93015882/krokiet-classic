@@ -123,3 +123,21 @@ R15 CONTROLLED LOCALHOST SMB FAULT TEST (ADMIN APPROVAL REQUIRED)
 - This does NOT validate scan-wide UI warnings for interruptions that occur
   exactly during directory enumeration; those cases remain NOT_TESTED.
 - This is a test-only candidate, not permission to delete any duplicates.
+
+R16 DETERMINISTIC MID-ENUMERATION FAULT TEST
+- Run R16-Test.cmd from the extracted complete Windows release package.
+- Accept UAC administrator approval only for creating/removing a unique
+  localhost KrokietR16_* share under Windows TEMP.
+- The R16-specific native FileIdBothDirectoryInfo pause gate is compiled
+  ONLY into the Rust unit-test executable (cfg(test)); it is absent from GUI.
+- A successful first Windows directory query writes a gate marker. While
+  paused, the launcher removes its own SMB share, changes permission only
+  on that share, or rewrites disposable files; it then resumes the query.
+- A real kernel-query error must be observed for interruption tests to PASS.
+  If Windows retains buffered data, the case is NOT_VERIFIED, not PASS.
+- Concurrent mutation during enumeration is a smoke test, NOT a proof that
+  results remain stable for a dataset being changed concurrently.
+- R16-results includes a timestamped JSON summary and TXT logs. Check
+  cleanup=PASS. A second initial report can appear after UAC delegation.
+- No action changes any NAS share, mapped W: drive, or user-owned directory.
+- R15 remains independently validated; never overwrite the known-good build.
