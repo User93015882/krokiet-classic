@@ -78,8 +78,8 @@ try{
         Remove-Item -LiteralPath (Join-Path $root 'fixture_0000.dat') -Force -ErrorAction Stop
         Note 'R17_DELETE applied to fixture_0000.dat inside owned test folder'
       }elseif($mode -eq 'mutate'){
-        $changed=[byte[]]::new(64)
-        [Array]::Fill($changed,[byte]97)
+        $changed=New-Object byte[] 64
+        for($j=0;$j -lt $changed.Length;$j++){ $changed[$j]=[byte]97 }
         for($i=0;$i -lt 100;$i++){
           [IO.File]::WriteAllBytes((Join-Path $root ('fixture_{0:d4}.dat' -f $i)),$changed)
         }
