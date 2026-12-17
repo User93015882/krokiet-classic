@@ -57,27 +57,54 @@ try {
   $env:KROKIET_R18_ACK='verified-data-share-owned-test-folder'
   $env:KROKIET_R18_TOKEN=$token
   $env:KROKIET_PARITY_FINGERPRINT='0'
-  # The Rust test executes baseline and directory scans sequentially,
-  # without changing fixture contents or using the cache.
-  $proc=Start-Process -FilePath $exe -ArgumentList @('v26al_r18_synology_exact_membership_parity','--nocapture','--test-threads=1') -NoNewWindow -PassThru -Wait -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-  $output=[string](Get-Content -LiteralPath $stdout -Raw)
-  $errText=[string](Get-Content -LiteralPath $stderr -Raw)
-  Add-Content -LiteralPath $log -Value $output
-  if($errText){Add-Content -LiteralPath $log -Value $errText}
-  $exitCode=$null
-  try{$exitCode=$proc.ExitCode}catch{$exitCode=$null}
-  $marker=$output.Contains('R18_PASS EXACT_SYNOLOGY_PARITY')
-  $success=($output -match 'test result: ok\. 1 passed; 0 failed;')
-  $failed=($output -match 'test result: FAILED|test .* \.\.\. FAILED|panicked at')
-  Note "R18_VERIFY finished=$($proc.HasExited) exit=$(if($null -eq $exitCode){'UNAVAILABLE'}else{$exitCode}) marker=$marker rust_pass=$success rust_fail=$failed"
-  if(-not $proc.HasExited -or -not $marker -or -not $success -or $failed -or
-     ($null -ne $exitCode -and $exitCode -ne 0)){
-    throw 'Real Synology baseline-vs-directory exact group membership mismatch or Rust test failure. See engine stdout/stderr.'
+  $env:KROKIET_V26Q_FAST_ROOT=''
+  $env:KROKIET_V26U_LARGE_DIR_LIST=''
+  # Each mode gets a fresh process. No unsafe Rust environment updates and
+  # no same-process identity caches carried from baseline into directory.
+  $fingerprints=@{}
+  foreach($mode in @('baseline','directory')){
+    $env:KROKIET_BENCHMARK_MODE=$mode
+    $env:KROKIET_BENCHMARK_RUN_ID="R18-$stamp-$mode"
+    if($mode -eq 'directory'){
+      $env:KROKIET_V26K_DIRECT_FALLBACK_ROOT=$root
+      $env:KROKIET_V26L_DIRECTORY_ID_ROOT=$root
+      $env:KROKIET_V26W_SINGLE_CANDIDATE_DIRECT='1'
+    }else{
+      $env:KROKIET_V26K_DIRECT_FALLBACK_ROOT=''
+      $env:KROKIET_V26L_DIRECTORY_ID_ROOT=''
+      $env:KROKIET_V26W_SINGLE_CANDIDATE_DIRECT=''
+    }
+    $modeStdout=Join-Path $reports "R18-$stamp-$mode-stdout.txt"
+    $modeStderr=Join-Path $reports "R18-$stamp-$mode-stderr.txt"
+    Note "R18_START mode=$mode fixture_file_count=1000 cache_disabled=true"
+    $proc=Start-Process -FilePath $exe -ArgumentList @('v26al_r18_synology_exact_membership_parity','--nocapture','--test-threads=1') -NoNewWindow -PassThru -Wait -RedirectStandardOutput $modeStdout -RedirectStandardError $modeStderr
+    $output=[string](Get-Content -LiteralPath $modeStdout -Raw)
+    $errText=[string](Get-Content -LiteralPath $modeStderr -Raw)
+    Add-Content -LiteralPath $log -Value $output
+    if($errText){Add-Content -LiteralPath $log -Value $errText}
+    $exitCode=$null
+    try{$exitCode=$proc.ExitCode}catch{$exitCode=$null}
+    $tag="R18_PASS FIXTURE_ORACLE mode=$mode groups=20 members=200 extra_copies=180 fingerprint="
+    $marker=$output.Contains($tag)
+    $success=($output -match 'test result: ok\. 1 passed; 0 failed;')
+    $failed=($output -match 'test result: FAILED|test .* \.\.\. FAILED|panicked at')
+    $match=[regex]::Match($output,('R18_PASS FIXTURE_ORACLE mode='+$mode+' groups=20 members=200 extra_copies=180 fingerprint=([a-f0-9]{64})'))
+    Note "R18_VERIFY mode=$mode finished=$($proc.HasExited) exit=$(if($null -eq $exitCode){'UNAVAILABLE'}else{$exitCode}) oracle=$marker rust_pass=$success rust_fail=$failed"
+    if(-not $proc.HasExited -or -not $marker -or -not $success -or $failed -or
+       -not $match.Success -or ($null -ne $exitCode -and $exitCode -ne 0)){
+      throw "R18 $mode scan or fixture oracle failed; see $modeStdout and $modeStderr."
+    }
+    $fingerprints[$mode]=$match.Groups[1].Value
+    Note "PASS R18 mode=$mode exact fixture-membership oracle; canonical_fingerprint=$($fingerprints[$mode])"
+  }
+  if($fingerprints['baseline'] -cne $fingerprints['directory']){
+    throw 'R18 PARITY FAILURE: baseline and directory-mode canonical group-membership digests differ.'
   }
   $state.baseline_directory_exact_membership='PASS'
   $state.fixture_expected_membership='PASS'
   $state.summary='PASS_FULL_RESULT_PARITY'
-  Note 'R18_PASS FULL_RESULT_PARITY exact 20 groups, 200 members and independent fixture oracle'
+  Note "R18_PASS FULL_RESULT_PARITY groups=20 members=200 extra_copies=180 canonical_digest=$($fingerprints['baseline'])"
+
 }catch{
   $state.summary='FAILED_OR_NOT_VERIFIED'
   Note ('R18_ERROR '+$_.Exception.Message)
@@ -122,7 +149,9 @@ try {
   $state | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $json -Encoding UTF8
   Note "R18 results saved $json"
   foreach($key in @('KROKIET_R18_FIXTURE_DIR','KROKIET_R18_ACK','KROKIET_R18_TOKEN',
-   'KROKIET_PARITY_FINGERPRINT')){
+   'KROKIET_PARITY_FINGERPRINT','KROKIET_BENCHMARK_MODE','KROKIET_BENCHMARK_RUN_ID',
+   'KROKIET_V26Q_FAST_ROOT','KROKIET_V26U_LARGE_DIR_LIST','KROKIET_V26K_DIRECT_FALLBACK_ROOT',
+   'KROKIET_V26L_DIRECTORY_ID_ROOT','KROKIET_V26W_SINGLE_CANDIDATE_DIRECT')){
     Remove-Item "Env:$key" -ErrorAction SilentlyContinue
   }
 }
