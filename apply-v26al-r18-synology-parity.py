@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""R18: exact duplicate-group membership parity on a disposable Synology SMB fixture."""
+from pathlib import Path
+import sys
+if len(sys.argv)!=2:sys.exit("Usage: python apply-v26al-r18-synology-parity.py czkawka")
+root=Path(sys.argv[1])
+p=root/"czkawka_core/src/tools/duplicate/core.rs"
+s=p.read_text(encoding="utf-8")
+if "V26AL_R18_SYNOLOGY_PARITY" in s:sys.exit("R18_ABORT already applied")
+if "fn v26al_r12_digest(" not in s:sys.exit("R18_ABORT canonical R12 fingerprint prerequisite absent")
+s+=r'''
+
+// V26AL_R18_SYNOLOGY_PARITY: a real duplicate-engine scan with identity
+// optimisation disabled/enabled in sequence on the SAME static fixture.
+// Only runs on explicit acknowledgement and disposable W:\ root.
+#[cfg(all(test,target_family="windows"))]
+mod v26al_r18_synology_parity_tests {
+    use super::*;
+    use crate::common::traits::Search;
+    use std::path::{Path,PathBuf};
+    use std::sync::{Arc,atomic::AtomicBool};
+    use std::collections::BTreeSet;
+    #[test]
+    fn v26al_r18_synology_exact_membership_parity() {
+        let Some(root)=std::env::var_os("KROKIET_R18_FIXTURE_DIR").map(PathBuf::from) else {
+            println!("R18_SKIPPED no NAS fixture path provided");return;
+        };
+        assert_eq!(std::env::var("KROKIET_R18_ACK").as_deref(),
+            Ok("verified-data-share-owned-test-folder"));
+        assert_eq!(root.parent(),Some(Path::new("W:\\")),
+            "R18 requires direct child of verified W: share");
+        assert!(root.file_name().unwrap().to_string_lossy().starts_with("Krokiet_R18_Test_"));
+        assert!(root.is_dir());
+        assert!(!std::fs::symlink_metadata(&root).unwrap().file_type().is_symlink());
+        let token=std::env::var("KROKIET_R18_TOKEN").expect("R18 owner token");
+        assert_eq!(std::fs::read_to_string(root.join(".krokiet-r18-owned")).unwrap(),token);
+        let names=std::fs::read_dir(&root).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
+        assert_eq!(names.len(),1001,"fixture must have exactly 1000 files plus owner token");
+        let fixture=names.iter().filter(|e|e.file_name().to_string_lossy().starts_with("fixture_")).count();
+        assert_eq!(fixture,1000,"fixture count changed");
+        // The same real DuplicateFinder content-hash pipeline runs twice.
+        fn scan(root:&Path, mode:&str)->Vec<Vec<String>> {
+            std::env::set_var("KROKIET_BENCHMARK_MODE",mode);
+            std::env::set_var("KROKIET_BENCHMARK_RUN_ID",format!("R18-{mode}"));
+            std::env::set_var("KROKIET_V26Q_FAST_ROOT","");
+            std::env::set_var("KROKIET_V26U_LARGE_DIR_LIST","");
+            if mode=="directory" {
+                std::env::set_var("KROKIET_V26K_DIRECT_FALLBACK_ROOT",root);
+                std::env::set_var("KROKIET_V26L_DIRECTORY_ID_ROOT",root);
+                std::env::set_var("KROKIET_V26W_SINGLE_CANDIDATE_DIRECT","1");
+            }else{
+                std::env::set_var("KROKIET_V26K_DIRECT_FALLBACK_ROOT","");
+                std::env::set_var("KROKIET_V26L_DIRECTORY_ID_ROOT","");
+                std::env::set_var("KROKIET_V26W_SINGLE_CANDIDATE_DIRECT","");
+            }
+            let params=DuplicateFinderParameters::new(
+                CheckingMethod::Hash,HashType::Blake3,false,0,0,true);
+            let mut finder=DuplicateFinder::new(params);
+            finder.set_included_paths(vec![root.to_path_buf()]);
+            finder.set_recursive_search(true);
+            finder.set_minimal_file_size(0);
+            finder.set_use_cache(false);
+            finder.set_hide_hard_links(true);
+            assert!(finder.get_hide_hard_links());
+            finder.search(&Arc::new(AtomicBool::new(false)),None);
+            assert_eq!(finder.get_information().number_of_groups_by_hash,20,
+                "{mode}: expected exactly 20 duplicate groups");
+            assert_eq!(finder.get_information().number_of_duplicated_files_by_hash,180,
+                "{mode}: expected 180 extra copies");
+            let groups:Vec<Vec<String>>=finder.files_with_identical_hashes.values()
+                .flat_map(|size_groups|size_groups.iter().map(|members|
+                    members.iter().map(|f|f.path.to_string_lossy().to_string()).collect()))
+                .collect();
+            let (count,members,digest)=v26al_r12_digest(&groups);
+            assert_eq!((count,members),(20,200),
+                "{mode}: 20 groups of 10 files expected");
+            println!("R18_SCAN mode={} groups={} members={} extra_copies=180 blake3={} no_cache=true",
+                mode,count,members,digest);
+            groups
+        }
+        let baseline=scan(&root,"baseline");
+        let directory=scan(&root,"directory");
+        let digest_baseline=v26al_r12_digest(&baseline);
+        let digest_directory=v26al_r12_digest(&directory);
+        assert_eq!(digest_baseline,digest_directory,
+            "R18 baseline/directory canonical group membership differs");
+        // Independent fixture oracle: known 20 groups, each with exactly
+        // fixture_(10*g)..fixture_(10*g+9). No unique file may enter any group.
+        let canonical: BTreeSet<Vec<String>>=baseline.iter().map(|group|{
+            let mut sorted=group.clone();sorted.sort();sorted
+        }).collect();
+        assert_eq!(canonical.len(),20,"duplicate groups must be distinct");
+        for g in 0..20 {
+            let expected:Vec<String>=(g*10..g*10+10).map(|i|
+                root.join(format!("fixture_{i:04}.dat")).to_string_lossy().to_string())
+                .collect();
+            assert!(canonical.contains(&expected),
+                "expected fixture group {} absent or has incorrect members",g);
+        }
+        println!("R18_PASS EXACT_SYNOLOGY_PARITY groups=20 members=200 extra_copies=180 fingerprint={} baseline_directory_identical=true expected_fixture_membership=true",
+            digest_baseline.2);
+    }
+}
+'''
+p.write_text(s,encoding="utf-8")
+for rel in ["krokiet/ui/main_window.slint","krokiet/ui/screens/about.slint","krokiet/ui/popups/popup_search_method_r2.slint"]:
+    file=root/rel
+    t=file.read_text(encoding="utf-8")
+    old="Build v2.6AL-R17-NAS"
+    if t.count(old)!=1:sys.exit("R18_ABORT GUI label mismatch: "+rel)
+    file.write_text(t.replace(old,"Build v2.6AL-R18-NAS"),encoding="utf-8")
+print("R18_SYNOLOGY_PARITY_COMPILED real scanner; exact group/member oracle")
