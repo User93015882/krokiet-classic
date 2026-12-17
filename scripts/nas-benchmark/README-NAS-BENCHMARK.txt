@@ -141,3 +141,23 @@ R16 DETERMINISTIC MID-ENUMERATION FAULT TEST
   cleanup=PASS. A second initial report can appear after UAC delegation.
 - No action changes any NAS share, mapped W: drive, or user-owned directory.
 - R15 remains independently validated; never overwrite the known-good build.
+
+R17 SAFE SYNOLOGY MAPPED-DRIVE ENUMERATION TEST
+- W: MUST be mapped to exactly \\192.168.45.21\data. The launcher checks
+  the Win32_LogicalDisk ProviderName and refuses unknown mappings.
+- Double-click R17-Test.cmd; NO administrative credentials or UAC needed.
+- A disposable W:\Krokiet_R17_Test_<random> folder is created automatically,
+  filled with 1500 tiny files, and owned by a unique marker token.
+- Rust test executable uses the R16 test-only native directory-query gate,
+  pausing after the first successful GetFileInformationByHandleEx batch.
+- While paused, the launcher removes one disposable test file, then in a
+  second run rewrites 100 disposable files, and resumes enumeration.
+- These tests establish safety under controlled data changes, not complete
+  duplicate-result parity during concurrent writes.
+- The production Synology share is NEVER disconnected, removed, renamed,
+  reconfigured or permission-modified, and W:\Incoming is never touched.
+- Cleanup verifies the exact mapped share, direct-child folder name, marker
+  token and absence of unexpected contents before removing the test folder.
+- Report files are saved next to launcher in R17-results. If cleanup cannot
+  be verified, the script refuses deletion and reports manual review.
+- This does NOT test share-level outage/ACL changes on the production NAS.
