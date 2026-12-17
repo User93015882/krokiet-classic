@@ -40,12 +40,21 @@ try{
  $created=$true
  $marker=Join-Path $root '.krokiet-r17-owned'
  [IO.File]::WriteAllText($marker,$token)
- $payload=[byte[]]::new(64)
- # File names and count deliberately require multiple native directory-query batches.
- for($i=0;$i -lt 1500;$i++){
+ # Exactly 1,000 small files with a realistic mixture:
+ # 20 distinct duplicate groups of 10 files each, plus 800 unique files.
+ # Every file is 64 bytes to preserve the existing R17 size assertions.
+ # 1,000 directory entries still exceed one 64 KiB native SMB query batch.
+ for($i=0;$i -lt 1000;$i++){
+   if($i -lt 200){
+     $group=[math]::Floor($i / 10)
+     $content=('DUPLICATE-GROUP-{0:d2}-SYN-TEST' -f [int]$group)
+   }else{
+     $content=('UNIQUE-FILE-{0:d4}-SYN-TEST' -f $i)
+   }
+   $payload=[Text.Encoding]::ASCII.GetBytes($content.PadRight(64,'_'))
    [IO.File]::WriteAllBytes((Join-Path $root ('fixture_{0:d4}.dat' -f $i)),$payload)
  }
- $state.fixture='CREATED_1500_DISPOSABLE_FILES'
+ $state.fixture='CREATED_1000_FILES_20_DUPLICATE_GROUPS_800_UNIQUE'
  $gateBase=Join-Path ([IO.Path]::GetTempPath()) ("KrokietR17Gate_"+$token.Substring(0,12))
  New-Item -Path $gateBase -ItemType Directory -ErrorAction Stop | Out-Null
  Note "R17 created only $root in verified mapped Synology share and local gate $gateBase"
