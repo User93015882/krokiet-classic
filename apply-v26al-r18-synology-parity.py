@@ -38,21 +38,22 @@ mod v26al_r18_synology_parity_tests {
         assert_eq!(names.len(),1001,"fixture must have exactly 1000 files plus owner token");
         let fixture=names.iter().filter(|e|e.file_name().to_string_lossy().starts_with("fixture_")).count();
         assert_eq!(fixture,1000,"fixture count changed");
-        // The same real DuplicateFinder content-hash pipeline runs twice.
+        // The Windows launcher runs two independent test processes with
+        // baseline/directory settings fixed BEFORE either process starts.
+        // Never mutate process environment from a running Rust test.
+        let mode=std::env::var("KROKIET_BENCHMARK_MODE").expect("R18 mode required");
+        assert!(mode=="baseline" || mode=="directory","R18 unsupported scan mode");
+        let configured=std::env::var_os("KROKIET_V26L_DIRECTORY_ID_ROOT").unwrap_or_default();
+        if mode=="directory" {
+            assert_eq!(PathBuf::from(configured),root,
+                "R18 directory mode MUST explicitly target the fixture root");
+            assert_eq!(std::env::var("KROKIET_V26W_SINGLE_CANDIDATE_DIRECT").as_deref(),Ok("1"));
+        }else{
+            assert!(configured.is_empty(),"R18 baseline MUST disable directory identity");
+            assert!(std::env::var_os("KROKIET_V26K_DIRECT_FALLBACK_ROOT").unwrap_or_default().is_empty(),
+                "R18 baseline MUST disable direct identity fallback");
+        }
         fn scan(root:&Path, mode:&str)->Vec<Vec<String>> {
-            std::env::set_var("KROKIET_BENCHMARK_MODE",mode);
-            std::env::set_var("KROKIET_BENCHMARK_RUN_ID",format!("R18-{mode}"));
-            std::env::set_var("KROKIET_V26Q_FAST_ROOT","");
-            std::env::set_var("KROKIET_V26U_LARGE_DIR_LIST","");
-            if mode=="directory" {
-                std::env::set_var("KROKIET_V26K_DIRECT_FALLBACK_ROOT",root);
-                std::env::set_var("KROKIET_V26L_DIRECTORY_ID_ROOT",root);
-                std::env::set_var("KROKIET_V26W_SINGLE_CANDIDATE_DIRECT","1");
-            }else{
-                std::env::set_var("KROKIET_V26K_DIRECT_FALLBACK_ROOT","");
-                std::env::set_var("KROKIET_V26L_DIRECTORY_ID_ROOT","");
-                std::env::set_var("KROKIET_V26W_SINGLE_CANDIDATE_DIRECT","");
-            }
             let params=DuplicateFinderParameters::new(
                 CheckingMethod::Hash,HashType::Blake3,false,0,0,true);
             let mut finder=DuplicateFinder::new(params);
@@ -78,15 +79,11 @@ mod v26al_r18_synology_parity_tests {
                 mode,count,members,digest);
             groups
         }
-        let baseline=scan(&root,"baseline");
-        let directory=scan(&root,"directory");
-        let digest_baseline=v26al_r12_digest(&baseline);
-        let digest_directory=v26al_r12_digest(&directory);
-        assert_eq!(digest_baseline,digest_directory,
-            "R18 baseline/directory canonical group membership differs");
+        let groups=scan(&root,&mode);
+        let digest=v26al_r12_digest(&groups);
         // Independent fixture oracle: known 20 groups, each with exactly
         // fixture_(10*g)..fixture_(10*g+9). No unique file may enter any group.
-        let canonical: BTreeSet<Vec<String>>=baseline.iter().map(|group|{
+        let canonical: BTreeSet<Vec<String>>=groups.iter().map(|group|{
             let mut sorted=group.clone();sorted.sort();sorted
         }).collect();
         assert_eq!(canonical.len(),20,"duplicate groups must be distinct");
@@ -97,8 +94,8 @@ mod v26al_r18_synology_parity_tests {
             assert!(canonical.contains(&expected),
                 "expected fixture group {} absent or has incorrect members",g);
         }
-        println!("R18_PASS EXACT_SYNOLOGY_PARITY groups=20 members=200 extra_copies=180 fingerprint={} baseline_directory_identical=true expected_fixture_membership=true",
-            digest_baseline.2);
+        println!("R18_PASS FIXTURE_ORACLE mode={} groups=20 members=200 extra_copies=180 fingerprint={} expected_fixture_membership=true",
+            mode,digest.2);
     }
 }
 '''
