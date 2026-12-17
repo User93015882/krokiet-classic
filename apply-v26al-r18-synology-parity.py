@@ -86,17 +86,22 @@ mod v26al_r18_synology_parity_tests {
         // Windows/Synology may return a canonical UNC path rather than the
         // mapped drive spelling used by the fixture creator. Prove every
         // result resolves inside the exact owned folder, then compare exact
-        // fixture member filenames. The R12 full-path digest above is still
-        // used to compare baseline and directory results across processes.
+        // fixture member filenames. Windows canonical path spellings can
+        // differ in ASCII casing on Synology SMB (Krokiet vs krokiet).
+        // Validate the canonical parents case-insensitively on Windows,
+        // then use verified relative fixture names for parity fingerprinting.
+        // Keep the raw R12 path fingerprint as a diagnostic above.
         let canonical_root=std::fs::canonicalize(&root).unwrap();
+        let canonical_root_name=canonical_root.to_string_lossy().to_ascii_lowercase();
         let canonical: BTreeSet<Vec<String>>=groups.iter().map(|group|{
             let mut members=Vec::with_capacity(group.len());
             for path in group {
                 let p=Path::new(path);
                 let parent=p.parent().expect("result file has no parent");
-                assert_eq!(std::fs::canonicalize(parent).unwrap(),canonical_root,
+                let canonical_parent=std::fs::canonicalize(parent).unwrap();
+                assert_eq!(canonical_parent.to_string_lossy().to_ascii_lowercase(),canonical_root_name,
                     "R18 result outside exact disposable fixture folder");
-                let name=p.file_name().unwrap().to_string_lossy().to_string();
+                let name=p.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
                 assert!(name.starts_with("fixture_") && name.ends_with(".dat"),
                     "R18 unexpected file in a duplicate group");
                 members.push(name);
@@ -112,8 +117,13 @@ mod v26al_r18_synology_parity_tests {
                 "expected fixture group {} absent or has incorrect members; scanned_group_members={:?}",
                 g,canonical.iter().next());
         }
-        println!("R18_PASS FIXTURE_ORACLE mode={} groups=20 members=200 extra_copies=180 fingerprint={} expected_fixture_membership=true",
-            mode,digest.2);
+        // Compare semantically identical group membership across processes,
+        // independent of Windows' inconsistent SMB path-capitalisation.
+        let normalised_groups:Vec<Vec<String>>=canonical.into_iter().collect();
+        let fingerprint=v26al_r12_digest(&normalised_groups);
+        assert_eq!((fingerprint.0,fingerprint.1),(20,200));
+        println!("R18_PASS FIXTURE_ORACLE mode={} groups=20 members=200 extra_copies=180 fingerprint={} raw_path_fingerprint={} expected_fixture_membership=true",
+            mode,fingerprint.2,digest.2);
     }
 }
 '''
