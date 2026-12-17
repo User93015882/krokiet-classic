@@ -93,7 +93,7 @@ try{
       $errors=[string](Get-Content -LiteralPath $stderr -Raw)
       Add-Content -LiteralPath $log -Value $text
       if($errors){Add-Content -LiteralPath $log -Value $errors}
-      $tag=if($mode -eq 'delete'){'R17_PASS SYNOLGY_MAPPED_DELETE_DURING_ENUM'}else{'R17_PASS SYNOLOGY_MAPPED_MUTATE_DURING_ENUM'}
+      $tag=if($mode -eq 'delete'){'R17_PASS SYNOLOGY_MAPPED_DELETE_DURING_ENUM'}else{'R17_PASS SYNOLOGY_MAPPED_MUTATE_DURING_ENUM'}
       $good=($child.ExitCode -eq 0 -and $text.Contains($tag) -and $text.Contains('test result: ok.'))
       Note "R17_VERIFY mode=$mode exit=$($child.ExitCode) marker=$($text.Contains($tag)) rust_ok=$($text.Contains('test result: ok.'))"
       if(-not $good){throw "R17 $mode test failed; inspect $stdout"}
