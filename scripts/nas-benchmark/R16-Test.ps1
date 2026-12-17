@@ -98,10 +98,17 @@ try {
           $denial=$null
           try{$null=[IO.File]::ReadAllBytes((Join-Path $unc 'fixture_0000.dat'))}catch{$denial=$_.Exception}
           if($null -eq $denial){throw 'Permission denial not enforced; cannot claim success'}
-          if(-not ($denial -is [System.UnauthorizedAccessException] -or $denial.HResult -eq -2147024891)){
-            throw "SMB access failed with $($denial.GetType().Name), not a verified access-denied condition"
+          # PowerShell wraps .NET file exceptions as MethodInvocationException.
+          # Inspect the underlying IOException/UnauthorizedAccessException, not the wrapper.
+          $inner=$denial
+          while($inner.InnerException){$inner=$inner.InnerException}
+          $accessDenied=($inner -is [System.UnauthorizedAccessException] -or
+                        $inner.HResult -eq -2147024891 -or
+                        (($inner.HResult -band 65535) -eq 5))
+          if(-not $accessDenied){
+            throw "SMB access failed with $($inner.GetType().FullName) HResult=$($inner.HResult), not verified access denied"
           }
-          Note "R16_DENIAL_APPLIED error=$($denial.GetType().Name) while enumeration paused."
+          Note "R16_DENIAL_APPLIED error=$($inner.GetType().Name) hresult=$($inner.HResult) while enumeration paused."
         } elseif($mode -eq 'mutate'){
           for($i=0;$i -lt 100;$i++){
             [IO.File]::WriteAllBytes((Join-Path $root ('fixture_{0:d4}.dat' -f $i)),[byte[]](1..64))
@@ -110,13 +117,19 @@ try {
         }else{throw 'Unsupported test case'}
         [IO.File]::WriteAllText((Join-Path $gate 'resume'),'fault-applied')
         if(-not $process.WaitForExit(30000)){throw "Test did not return after fault: $mode"}
-        $output=Get-Content -LiteralPath $std -Raw
-        $errors=Get-Content -LiteralPath $err -Raw
+        $process.WaitForExit()
+        $process.Refresh()
+        $output=[string](Get-Content -LiteralPath $std -Raw)
+        $errors=[string](Get-Content -LiteralPath $err -Raw)
         Add-Content -LiteralPath $log -Value $output
         if($errors){Add-Content -LiteralPath $log -Value $errors}
         $expected=if($mode -eq 'mutate'){'R16_PASS MID_ENUMERATION_CHURN_SMOKE'}else{'R16_PASS MID_ENUMERATION_FAILSAFE'}
-        if($process.ExitCode -ne 0 -or $output -notmatch [regex]::Escape($expected) -or $output -notmatch 'test result: ok'){
-          throw "Fault was triggered but core could not verify safe handling ($mode); see $std"
+        $exitCode=$process.ExitCode
+        $markerOk=$output.Contains($expected)
+        $rustOk=$output.Contains('test result: ok.')
+        Note "R16_VALIDATION mode=$mode exit=$exitCode marker=$markerOk rust_success=$rustOk"
+        if($exitCode -ne 0 -or -not $markerOk -or -not $rustOk){
+          throw "R16 core verification failed ($mode): exit=$exitCode marker=$markerOk rust_success=$rustOk; see $std"
         }
         Note "PASS: R16 $mode with native directory query gate"
       }finally{
@@ -151,8 +164,8 @@ try {
     }else{
       $state.recovery='FAILED'
     }
-    $passed=@($state.mid_enumeration_share_loss,$state.mid_enumeration_permission_denial,$state.mid_enumeration_mutation_smoke) |
-      Where-Object {$_ -eq 'PASS'}
+    $passed=@($state.mid_enumeration_share_loss,$state.mid_enumeration_permission_denial,$state.mid_enumeration_mutation_smoke |
+      Where-Object {$_ -eq 'PASS'})
     $state.summary=if($passed.Count -eq 3 -and $state.recovery -eq 'PASS'){'PASS_ALL_VERIFIED'}else{'PARTIAL_OR_FAULT_NOT_REPRODUCED'}
  }
 }catch{
