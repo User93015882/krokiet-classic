@@ -164,8 +164,8 @@ try {
     }else{
       $state.recovery='FAILED'
     }
-    $passed=@($state.mid_enumeration_share_loss,$state.mid_enumeration_permission_denial,$state.mid_enumeration_mutation_smoke |
-      Where-Object {$_ -eq 'PASS'})
+    $statuses=@($state.mid_enumeration_share_loss,$state.mid_enumeration_permission_denial,$state.mid_enumeration_mutation_smoke)
+    $passed=@($statuses | Where-Object {$_ -eq 'PASS'})
     $state.summary=if($passed.Count -eq 3 -and $state.recovery -eq 'PASS'){'PASS_ALL_VERIFIED'}else{'PARTIAL_OR_FAULT_NOT_REPRODUCED'}
  }
 }catch{
