@@ -161,3 +161,25 @@ R17 SAFE SYNOLOGY MAPPED-DRIVE ENUMERATION TEST
 - Report files are saved next to launcher in R17-results. If cleanup cannot
   be verified, the script refuses deletion and reports manual review.
 - This does NOT test share-level outage/ACL changes on the production NAS.
+
+R18 EXACT FULL DUPLICATE-GROUP PARITY (REAL SYNOLOGY DATA SHARE)
+- Double-click R18-Test.cmd from an extracted release; no UAC needed.
+- Refuses W: unless it maps to exactly \\192.168.45.21\data.
+- Creates its own W:\Krokiet_R18_Test_<random> child and ownership marker.
+- Creates exactly 1,000 files, 20 known groups of 10 identical copies
+  plus 800 same-size unique-content files. All are BLAKE3-hashed.
+- Runs the actual DuplicateFinder with hash/BLAKE3, hard-link hiding
+  enabled, disk hash cache disabled, first with baseline identity, then
+  with opt-in directory identity, without modifying any fixture in between.
+- Compares the canonical R12 BLAKE3 fingerprint of full group membership,
+  group count 20, member count 200, extra duplicate copies 180, and
+  cross-checks each known 10-file group against the fixture oracle.
+- If any group membership differs, reports FAIL. No result file paths are
+  disclosed in TXT/JSON, only aggregate counts and the canonical digest.
+- Saves R18-results\R18-*.txt/.json and optional engine stdout/stderr.
+- Cleanup rechecks the original W: mapping, exact directory identity,
+  original ownership token and lack of unexpected files or directory
+  links. Refuses uncertain cleanup and requests manual review instead.
+- This test is a static-fixture result-equivalence check; no permission
+  changes, share removal, race injection, changes to production files,
+  or performance conclusions. Directory Identity remains opt-in.
