@@ -103,9 +103,19 @@ try{
       Add-Content -LiteralPath $log -Value $text
       if($errors){Add-Content -LiteralPath $log -Value $errors}
       $tag=if($mode -eq 'delete'){'R17_PASS SYNOLOGY_MAPPED_DELETE_DURING_ENUM'}else{'R17_PASS SYNOLOGY_MAPPED_MUTATE_DURING_ENUM'}
-      $good=($child.ExitCode -eq 0 -and $text.Contains($tag) -and $text.Contains('test result: ok.'))
-      Note "R17_VERIFY mode=$mode exit=$($child.ExitCode) marker=$($text.Contains($tag)) rust_ok=$($text.Contains('test result: ok.'))"
-      if(-not $good){throw "R17 $mode test failed; inspect $stdout"}
+      # Start-Process can return a Process object without a populated
+      # ExitCode in Windows PowerShell 5.1 even after a WaitForExit call.
+      # Treat explicit Rust test success as required evidence, and treat a
+      # nonzero exit code as a failure whenever one is available.
+      $exitCode=$null
+      try { $exitCode=$child.ExitCode } catch { $exitCode=$null }
+      $markerOk=$text.Contains($tag)
+      $rustOk=($text -match 'test result: ok\. 1 passed; 0 failed;')
+      $explicitFailure=($text -match 'test result: FAILED|test .* \.\.\. FAILED|panicked at')
+      $exitOk=($null -eq $exitCode -or $exitCode -eq 0)
+      $good=($child.HasExited -and $markerOk -and $rustOk -and -not $explicitFailure -and $exitOk)
+      Note "R17_VERIFY mode=$mode completed=$($child.HasExited) exit=$(if($null -eq $exitCode){'UNAVAILABLE'}else{$exitCode}) marker=$markerOk rust_ok=$rustOk failure=$explicitFailure"
+      if(-not $good){throw "R17 $mode test failed: inspect $stdout"}
       Note "PASS R17 $mode actual mapped SMB gated enumeration"
    }finally{
       if($child -and -not $child.HasExited){Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue}
