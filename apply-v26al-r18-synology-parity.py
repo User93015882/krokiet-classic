@@ -83,16 +83,34 @@ mod v26al_r18_synology_parity_tests {
         let digest=v26al_r12_digest(&groups);
         // Independent fixture oracle: known 20 groups, each with exactly
         // fixture_(10*g)..fixture_(10*g+9). No unique file may enter any group.
+        // Windows/Synology may return a canonical UNC path rather than the
+        // mapped drive spelling used by the fixture creator. Prove every
+        // result resolves inside the exact owned folder, then compare exact
+        // fixture member filenames. The R12 full-path digest above is still
+        // used to compare baseline and directory results across processes.
+        let canonical_root=std::fs::canonicalize(&root).unwrap();
         let canonical: BTreeSet<Vec<String>>=groups.iter().map(|group|{
-            let mut sorted=group.clone();sorted.sort();sorted
+            let mut members=Vec::with_capacity(group.len());
+            for path in group {
+                let p=Path::new(path);
+                let parent=p.parent().expect("result file has no parent");
+                assert_eq!(std::fs::canonicalize(parent).unwrap(),canonical_root,
+                    "R18 result outside exact disposable fixture folder");
+                let name=p.file_name().unwrap().to_string_lossy().to_string();
+                assert!(name.starts_with("fixture_") && name.ends_with(".dat"),
+                    "R18 unexpected file in a duplicate group");
+                members.push(name);
+            }
+            members.sort();
+            members
         }).collect();
         assert_eq!(canonical.len(),20,"duplicate groups must be distinct");
         for g in 0..20 {
             let expected:Vec<String>=(g*10..g*10+10).map(|i|
-                root.join(format!("fixture_{i:04}.dat")).to_string_lossy().to_string())
-                .collect();
+                format!("fixture_{i:04}.dat")).collect();
             assert!(canonical.contains(&expected),
-                "expected fixture group {} absent or has incorrect members",g);
+                "expected fixture group {} absent or has incorrect members; scanned_group_members={:?}",
+                g,canonical.iter().next());
         }
         println!("R18_PASS FIXTURE_ORACLE mode={} groups=20 members=200 extra_copies=180 fingerprint={} expected_fixture_membership=true",
             mode,digest.2);
