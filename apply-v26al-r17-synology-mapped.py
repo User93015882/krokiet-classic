@@ -46,7 +46,7 @@ fn v26al_r17_mapped_synology_mid_enumeration() {
         "delete"=>{
             assert!(!root.join("fixture_0000.dat").exists(),
                 "host did not remove the file while enumeration was paused");
-            println!("R17_PASS SYNOLGY_MAPPED_DELETE_DURING_ENUM retained=2 queries={} errors={} hits={} no_group_parity_claim=true",
+            println!("R17_PASS SYNOLOGY_MAPPED_DELETE_DURING_ENUM retained=2 queries={} errors={} hits={} no_group_parity_claim=true",
                 probe.v26l_directory_queries,probe.v26l_directory_errors,probe.v26l_directory_hits);
         },
         "mutate"=>{
