@@ -569,6 +569,47 @@ jobs:
             throw 'R19 PowerShell syntax error'
           }
 
+      - name: Apply R20 controlled NAS launcher release label
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r20-nas-controlled-default.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Validate R20 Windows launcher syntax and scope safeguards
+        shell: pwsh
+        run: |
+          $path='scripts/nas-benchmark/R20-Launch.ps1'
+          $tokens=$null
+          $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) {
+            $errors | ForEach-Object { Write-Host $_.ToString() }
+            throw 'R20 launcher PowerShell syntax invalid'
+          }
+          $script=Get-Content -LiteralPath $path -Raw
+          foreach ($required in @(
+            'Win32_LogicalDisk',
+            'DeviceID=''W:''',
+            '\\192.168.45.21\data',
+            'Test-Path',
+            'ReparsePoint',
+            'KROKIET_V26L_DIRECTORY_ID_ROOT',
+            'KROKIET_V26K_DIRECT_FALLBACK_ROOT',
+            'KROKIET_BENCHMARK_MODE',
+            '$Baseline',
+            '$Profile'
+          )) {
+            if (-not $script.Contains($required)) {
+              throw "R20 missing mandatory NAS safeguard or control: $required"
+            }
+          }
+          foreach ($launcher in @('R20-Launch.cmd','R20-Baseline.cmd','R20-Profile.cmd')) {
+            if (-not (Test-Path -LiteralPath (Join-Path 'scripts/nas-benchmark' $launcher))) {
+              throw "R20 launcher missing $launcher"
+            }
+          }
+
       - name: Test final duplicate membership fingerprint stability
         shell: pwsh
         working-directory: czkawka
@@ -617,7 +658,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -660,7 +701,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26al-r19-nas.exe** for the isolated NAS identity benchmark; use the supplied .cmd launchers.
+          - Rename a **copy** to **krokiet26al-r20-nas.exe** for the isolated NAS identity benchmark; use the supplied .cmd launchers.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
