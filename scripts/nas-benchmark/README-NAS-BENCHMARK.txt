@@ -207,3 +207,31 @@ R19 REAL-WORLD SYNOLOGY READ-ONLY BENCHMARK / RELEASE-CANDIDATE CHECK
   run deletion/move tools or deliberately modify the dataset during R19.
 - This is independent, read-only performance evidence, NOT automatic approval
   to enable the directory optimisation globally or permanently.
+
+R20 CONTROLLED SYNOLOGY DEFAULT (GUI RELEASE CANDIDATE)
+- Extract the entire release ZIP, keeping krokiet.exe and all .cmd/.ps1
+  launchers together. Keep the known-good previous executable separately.
+- Launch normal R20 use with R20-Launch.cmd. The Windows PowerShell wrapper
+  checks that W: is a network drive mapped EXACTLY to \\192.168.45.21\data
+  and W:\Incoming is accessible and not a reparse-point directory.
+- ONLY when verified, the wrapper enables Directory Identity exclusively
+  for W:\Incoming. Every other path uses original identity semantics.
+- If the mapping/source cannot be verified, the wrapper launches the GUI
+  in baseline mode instead. The wrapper does NOT change NAS settings.
+- Emergency rollback: close Krokiet and run R20-Baseline.cmd to launch
+  the exact same executable with all optimised roots disabled.
+- To collect more granular traversal/identity diagnostics, run
+  R20-Profile.cmd instead of the normal launcher. Diagnostic switches
+  may add overhead; do NOT compare this run's timing to normal mode.
+- Existing logs are written LOCALLY under
+  %LOCALAPPDATA%\KrokietClassic\logs (scan_stages.log,
+  last_scan_report.txt, krokiet.log and duplicate_parity.log).
+- Krokiet GUI can move/delete files if the user selects those actions.
+  During R20 validation: NEVER select delete, move, hardlink or cleanup.
+- R20 does not change the engine's global/default behaviour: the
+  verified NAS-specific default is the R20-Launch.cmd configuration.
+  Launching krokiet.exe directly still uses the original default.
+- R19 read-only benchmark (all 12 runs across two sessions) validated
+  duplicate result equivalence for W:\Incoming with cache disabled and
+  0-byte min size. GUI-specific exclusions/caching must be checked in
+  R20 before any broader claim or irreversible file operation.
