@@ -66,9 +66,12 @@ try {
     Note 'R20_DIRECTORY_ON: accelerated identity ONLY for verified W:\Incoming; other paths use baseline identity.'
   }
   Note 'R20 safety: GUI actions may modify files. Do not delete/move any results during validation.'
-  # Run GUI in the same child process environment. All log files are local.
-  & $exe
-  $exitCode=$LASTEXITCODE
+  # Start-Process exposes an explicit Process.ExitCode for Windows GUI
+  # subsystem executables. PowerShell's automatic $LASTEXITCODE is not
+  # reliably created by direct GUI invocation under StrictMode.
+  # Start-Process inherits the process environment configured above.
+  $process=Start-Process -FilePath $exe -WorkingDirectory $here -PassThru -Wait
+  $exitCode=[int]$process.ExitCode
   Note "R20_EXIT code=$exitCode"
   if($exitCode -ne 0){exit $exitCode}
 }catch{
