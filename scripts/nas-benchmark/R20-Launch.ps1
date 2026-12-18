@@ -33,7 +33,12 @@ try {
   if(-not $Baseline){
     # Native CIM reports the mapped drive's actual UNC target. A matching
     # folder name by itself is NOT sufficient to opt into SMB-specific APIs.
-    $drive=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='W:'" -ErrorAction Stop
+    $drive=$null
+    try {
+      $drive=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='W:'" -ErrorAction Stop
+    }catch{
+      Note 'R20_NOTE mapped-drive lookup failed; using baseline safely.'
+    }
     if($drive -and $drive.DriveType -eq 4 -and
       ([string]$drive.ProviderName).TrimEnd('\') -ieq '\\192.168.45.21\data' -and
       (Test-Path -LiteralPath 'W:\Incoming' -PathType Container)){
