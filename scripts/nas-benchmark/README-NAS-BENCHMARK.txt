@@ -235,3 +235,36 @@ R20 CONTROLLED SYNOLOGY DEFAULT (GUI RELEASE CANDIDATE)
   duplicate result equivalence for W:\Incoming with cache disabled and
   0-byte min size. GUI-specific exclusions/caching must be checked in
   R20 before any broader claim or irreversible file operation.
+
+
+R21 CONTROLLED CACHE MAINTENANCE A/B PROFILE (EXPERIMENT, NOT DEFAULT)
+- R20 run on 2026-12-24 consumed 60.55 seconds in weekly existence-check
+  maintenance over 46,156 cached records. R21 tests existing V26X policy.
+- Extract the entire inner release ZIP. Keep R20 build #285 separately.
+- Launch R21-Fast.cmd from NORMAL Windows Explorer, not as administrator.
+  Only W: mapped exactly to \\192.168.45.21\data and non-reparse W:\Incoming
+  is accepted. If verification fails, the experiment refuses to run and
+  writes the reason locally to R21-results.
+- Both R21 launchers use the same Directory Identity mode and force the
+  BLAKE3 cache cleanup path for one scan ONLY when the GUI's Delete
+  automatically outdated cache entries option is enabled.
+- Select W:\Incoming only; Duplicate Files / Content (BLAKE3), Use cache,
+  Delete automatically outdated cache entries, and identical other settings.
+  Do not select any deletion, move, hardlink or cleanup operations on results.
+- R21-Fast.cmd skips existence probes for cached paths within W:\Incoming
+  using existing V26X. Stale records may remain in the local cache.
+  Actual cache hits still require the original scanned-path/size/time match.
+- R21-Reference.cmd exercises ordinary existence-check cleanup. Run it
+  AFTER Fast, with no source/dataset changes, and save the logs after each.
+  Both modes may modify local hash-cache metadata, never NAS files.
+- Both profiles leave the normal maintenance timestamp unchanged; the
+  next regular cleanup still follows its prior schedule.
+- Compare NAS_DIAG_R21 cache_profile forced=true and cache_result,
+  stage timings, and full duplicate-group membership fingerprint. Results
+  must match exactly before considering broader opt-in use.
+- A single pair is diagnostic, not a robust speed claim. Repeat alternating
+  orders only if the data stays static, keeping local cache effects in mind.
+- R20-Launch.cmd, R20-Baseline.cmd and direct launch retain normal cache
+  maintenance behaviour; experimental environment variables are reset by
+  the R20 and R21 launchers. No automatic activation in standard use.
+- No change to scanner, hashing, SQLite checkpoint or deletion algorithms.

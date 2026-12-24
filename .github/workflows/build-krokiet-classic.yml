@@ -610,6 +610,39 @@ jobs:
             }
           }
 
+      - name: Apply R21 opt-in cache maintenance profiling
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r21-cache-profile.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Validate R21 launcher and unchanged normal cleanup
+        shell: pwsh
+        run: |
+          $path='scripts/nas-benchmark/R21-CacheProfile.ps1'
+          $tokens=$null
+          $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) {
+            $errors | ForEach-Object { Write-Host $_.ToString() }
+            throw 'R21 PowerShell syntax invalid'
+          }
+          $script=Get-Content -LiteralPath $path -Raw
+          foreach ($required in @('Win32_LogicalDisk', 'ReparsePoint', 'WindowsBuiltInRole', 'R21_VERIFIED', 'KROKIET_R21_CACHE_PROFILE', 'KROKIET_V26X_SKIP_CACHE_EXISTS_ROOT', 'Start-Process')) {
+            if (-not $script.Contains($required)) { throw "R21 missing safeguard $required" }
+          }
+          $cache=Get-Content -LiteralPath 'czkawka/czkawka_core/src/common/cache.rs' -Raw
+          foreach ($required in @('r21_profile_enabled && delete_outdated_cache', 'effective_delete_outdated && !r21_force_cleanup', 'NAS_DIAG_R21 cache_result', 'NAS_DIAG_V26X cache_cleanup_remote')) {
+            if (-not $cache.Contains($required)) { throw "R21 missing cache safeguard $required" }
+          }
+
+      - name: Test R21 profile scope guard
+        shell: pwsh
+        working-directory: czkawka
+        run: |
+          cargo test -p czkawka_core r21_cache_profile_tests --lib
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Test final duplicate membership fingerprint stability
         shell: pwsh
         working-directory: czkawka
@@ -658,7 +691,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd", "R21-CacheProfile.ps1", "R21-Reference.cmd", "R21-Fast.cmd")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
