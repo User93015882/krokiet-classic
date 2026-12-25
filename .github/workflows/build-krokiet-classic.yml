@@ -643,6 +643,30 @@ jobs:
           cargo test -p czkawka_core r21_cache_profile_tests --lib
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply R22 exact cache-safety regression suite
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r22-cache-safety.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Compile R22 Rust fixture oracle and validate it
+        shell: pwsh
+        working-directory: czkawka
+        run: |
+          cargo test -p czkawka_core v26al_r22_ --lib -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Validate R22 automatic runner with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $file='scripts/nas-benchmark/R22-AutoSafety.ps1'
+          $tokens=$null
+          $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file),[ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw 'R22 PowerShell parser failed' }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R22 PowerShell self-test failed' }
+
       - name: Test final duplicate membership fingerprint stability
         shell: pwsh
         working-directory: czkawka
@@ -684,6 +708,9 @@ jobs:
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r17-czkawka-core-tests.exe' -Force
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r18-czkawka-core-tests.exe' -Force
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r19-czkawka-core-tests.exe' -Force
+          $listed = @(& $binary.FullName --list)
+          if ($LASTEXITCODE -ne 0 -or -not ($listed -match 'v26al_r22_run_owned_fixture_case: test')) { throw 'Packaged core test binary lacks R22 fixture test' }
+          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r22-czkawka-core-tests.exe' -Force
 
       - name: Package three explicit NAS benchmark launchers
         shell: pwsh
@@ -691,7 +718,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd", "R21-CacheProfile.ps1", "R21-Reference.cmd", "R21-Fast.cmd")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd", "R21-CacheProfile.ps1", "R21-Reference.cmd", "R21-Fast.cmd", "R21A-AutoBenchmark.ps1", "R21A-AutoBenchmark.cmd", "README-R21A-AUTO.txt", "R22-AutoSafety.ps1", "R22-AutoSafety.cmd", "README-R22-AUTO.txt")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -734,7 +761,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Rename a **copy** to **krokiet26al-r20-nas.exe** for the isolated NAS identity benchmark; use the supplied .cmd launchers.
+          - Run **R22-AutoSafety.cmd** normally (not elevated) for the one-click isolated Synology cache safety suite; upload its R22-Auto-summary.json.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

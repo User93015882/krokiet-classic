@@ -1,0 +1,338 @@
+# R22 automatic live-Synology fixture safety suite. Windows PowerShell 5.1.
+# No production config/cache access, no existing NAS files modified, no map changes.
+param([switch]$SelfTest)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+function Require([bool]$ok,[string]$message){if(-not $ok){throw $message}}
+function OneMatch([string]$inputText,[string]$pattern,[string]$description){
+    $m=[regex]::Matches($inputText,$pattern,[Text.RegularExpressions.RegexOptions]::Multiline)
+    Require ($m.Count -eq 1) "Expected exactly one $description; found $($m.Count)"
+    return $m[0]
+}
+$cacheFiles=@('cache_duplicates_Blake3_prehash_120.bin','cache_duplicates_Blake3_120.bin')
+$seedFiles=@($cacheFiles+@('cache_duplicates_Blake3_prehash_120.json','cache_duplicates_Blake3_120.json'))
+function Read-Log([string]$path){
+    Require (Test-Path -LiteralPath $path -PathType Leaf) "Required log missing: $([IO.Path]::GetFileName($path))"
+    return [string](Get-Content -LiteralPath $path -Raw -Encoding UTF8)
+}
+function Parse-Case([string]$case,[string]$mode,[string]$stdout,[string]$engine,[string]$checkpoint){
+    [void](OneMatch $stdout 'test result: ok\. 1 passed; 0 failed;' 'single successful Rust test')
+    $p=OneMatch $stdout ("(?m)\bR22_PASS case="+[regex]::Escape($case)+" mode="+[regex]::Escape($mode)+' groups=(\d+) members=(\d+) fingerprint=([a-f0-9]{64}|none) critical_error=(true|false)[ \t\r]*$') 'exact fixture membership oracle'
+    $g=[int]$p.Groups[1].Value;$n=[int]$p.Groups[2].Value;$fp=$p.Groups[3].Value
+    if($case -eq 'unavailable'){
+        Require (($g -eq 0) -and ($n -eq 0) -and ($fp -eq 'none') -and ($p.Groups[4].Value -eq 'true')) 'Unavailable source was accepted as successful results.'
+        return [pscustomobject][ordered]@{case=$case;mode=$mode;groups=$g;members=$n;fingerprint=$fp;critical_error=$true;cache_profiles=@();new_hashes=$null;legacy_hits=$null}
+    }
+    Require (($p.Groups[4].Value -eq 'false') -and ($g -gt 0) -and ($n -gt $g) -and ($fp -ne 'none')) 'Invalid successful fixture result.'
+    $d=OneMatch $engine 'NAS_DIAG_V26O traversal .*?read_dir_failures=(\d+).*?file_type_failures=(\d+).*?metadata_failures=(\d+)' 'traversal diagnostics'
+    Require (($d.Groups[1].Value -eq '0') -and ($d.Groups[2].Value -eq '0') -and ($d.Groups[3].Value -eq '0')) 'Traversal, type or metadata failure.'
+    $h=OneMatch $checkpoint 'FULL_HASH_CACHE_SUMMARY\s+algorithm=Blake3 candidates=(\d+) legacy_hits=(\d+) sqlite_hits=(\d+) misses=(\d+) bytes_to_hash=(\d+)' 'BLAKE3 cache accounting'
+    $candidates=[long]$h.Groups[1].Value;$legacy=[long]$h.Groups[2].Value;$sqlite=[long]$h.Groups[3].Value;$miss=[long]$h.Groups[4].Value;$bytes=[long]$h.Groups[5].Value
+    Require (($candidates -eq $legacy+$sqlite+$miss) -and ($bytes -eq $miss*524288)) 'Hash accounting mismatch.'
+    Require ($sqlite -eq 0) 'SQLite should be fresh for every test; unexpected checkpoint reuse.'
+    $rows=@()
+    if($case -eq 'seed'){
+        Require (($legacy -eq 0) -and ($miss -gt 0)) 'Seed was not a fresh-cache scan.'
+    }else{
+        Require ($legacy -gt 0) 'Legacy cache was not exercised.'
+        $expectedMin=@{warm=0;deleted=0;renamed=1;modified=2;added=3;outside=3;reconnected=3}[$case]
+        Require ($miss -ge $expectedMin) 'Expected fresh full hashes for renamed, modified or new fixtures.'
+        if($case -in @('warm','deleted')){Require ($miss -eq 0) 'Unchanged surviving files should be fully cached.'}
+        foreach($file in $cacheFiles){
+            $name=[regex]::Escape($file)
+            [void](OneMatch $engine ("NAS_DIAG_R21 cache_profile cache="+$name+" mode="+$mode+' forced=true normally_due=(true|false)') 'forced R21 cache profile')
+            $x=OneMatch $engine ("NAS_DIAG_R21 cache_result cache="+$name+" mode="+$mode+' skipped_exists=(\d+) entries_before=(\d+) entries_after=(\d+) timestamp_unchanged=true') 'cache maintenance counters'
+            $skip=[long]$x.Groups[1].Value;$before=[long]$x.Groups[2].Value;$after=[long]$x.Groups[3].Value
+            Require ($before -gt 0) 'Missing seed cache records.'
+            $outsideCount=0
+            if($mode -eq 'fast'){
+                $scope=OneMatch $engine ("NAS_DIAG_R21A cache_scope cache="+$name+' exact_matches=(\d+) normalized_matches=(\d+) outside_scope=(\d+) skipped_exists=(\d+) exercised=true') 'Fast scope exercise'
+                $outsideCount=[long]$scope.Groups[3].Value
+                Require (($skip -gt 0) -and ($skip -eq [long]$scope.Groups[4].Value) -and ($skip -eq [long]$scope.Groups[1].Value+[long]$scope.Groups[2].Value) -and ($outsideCount -ge 2)) 'Fast scope not exercised or outside records not checked.'
+            }else{Require ($skip -eq 0) 'Reference unexpectedly bypassed existence checks.'}
+            $rows+= [pscustomobject][ordered]@{cache=$file;skipped_exists=$skip;outside_scope=$outsideCount;entries_before=$before;entries_after=$after}
+        }
+    }
+    return [pscustomobject][ordered]@{case=$case;mode=$mode;groups=$g;members=$n;fingerprint=$fp;critical_error=$false;cache_profiles=$rows;new_hashes=$miss;legacy_hits=$legacy}
+}
+function Equal-Case($a,$b){
+    Require (($a.groups -eq $b.groups) -and ($a.members -eq $b.members) -and ($a.fingerprint -ceq $b.fingerprint) -and ($a.critical_error -eq $b.critical_error)) "Reference/Fast result mismatch in $($a.case)"
+    if(-not $a.critical_error){
+        Require ($a.cache_profiles.Count -eq 2 -and $b.cache_profiles.Count -eq 2) 'Missing profile counters.'
+        for($i=0;$i -lt 2;$i++){Require ($a.cache_profiles[$i].entries_before -eq $b.cache_profiles[$i].entries_before) 'Reference/Fast seed mismatch.'}
+    }
+}
+if($SelfTest){
+    $nl=[Environment]::NewLine;$fp='a'*64
+    $stdout="R22_PASS case=warm mode=fast groups=4 members=9 fingerprint=$fp critical_error=false"+$nl+'test result: ok. 1 passed; 0 failed; 3 filtered out'
+    $engine='NAS_DIAG_V26O traversal total_ms=1 read_dir_failures=0 file_type_failures=0 metadata_failures=0'
+    foreach($f in $cacheFiles){
+        $engine+=$nl+"NAS_DIAG_R21 cache_profile cache=$f mode=fast forced=true normally_due=false"
+        $engine+=$nl+"NAS_DIAG_R21 cache_result cache=$f mode=fast skipped_exists=10 entries_before=12 entries_after=12 timestamp_unchanged=true"
+        $engine+=$nl+"NAS_DIAG_R21A cache_scope cache=$f exact_matches=0 normalized_matches=10 outside_scope=2 skipped_exists=10 exercised=true"
+    }
+    $checkpoint='FULL_HASH_CACHE_SUMMARY algorithm=Blake3 candidates=10 legacy_hits=10 sqlite_hits=0 misses=0 bytes_to_hash=0'
+    $r=Parse-Case 'warm' 'fast' $stdout $engine $checkpoint
+    Require ($r.groups -eq 4 -and $r.legacy_hits -eq 10 -and $r.cache_profiles.Count -eq 2) 'Warm self-test failed.'
+    $bad=$false
+    try{[void](Parse-Case 'warm' 'fast' $stdout ($engine.Replace('exercised=true','exercised=false')) $checkpoint)}catch{$bad=$true}
+    Require $bad 'Unexercised Fast mode accepted.'
+    $bad=$false
+    try{[void](Parse-Case 'modified' 'fast' ($stdout.Replace('case=warm','case=modified')) $engine $checkpoint)}catch{$bad=$true}
+    Require $bad 'Modified test accepted without new hashes.'
+    $n=Parse-Case 'unavailable' 'reference' ('R22_PASS case=unavailable mode=reference groups=0 members=0 fingerprint=none critical_error=true'+$nl+'test result: ok. 1 passed; 0 failed;') '' ''
+    Require $n.critical_error 'Unavailable self-test failed.'
+    Write-Host 'R22 SELFTEST PASS'
+    exit 0
+}
+function Assert-Dir([string]$path){
+    $i=Get-Item -LiteralPath $path -Force
+    Require ($i.PSIsContainer -and (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0)) "Unsafe directory: $path"
+}
+function Assert-Local([string]$path){
+    $p=[IO.Path]::GetFullPath($path)
+    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($p))
+    Require ($drive.DriveType -eq [IO.DriveType]::Fixed) 'Extract the test release on a fixed local disk.'
+    $i=Get-Item -LiteralPath $p -Force
+    while($null -ne $i){Assert-Dir $i.FullName;$i=$i.Parent}
+    return $p
+}
+function Assert-Share{
+    $w=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='W:'"
+    Require ($null -ne $w) 'W: is not mapped in this non-administrator session.'
+    Require (($w.DriveType -eq 4) -and (([string]$w.ProviderName).TrimEnd('\') -ieq '\\192.168.45.21\data')) 'W: is not the verified Synology data share.'
+    Assert-Dir 'W:\Incoming'
+}
+function Assert-Regular([string]$path){
+    $i=Get-Item -LiteralPath $path -Force
+    Require ((-not $i.PSIsContainer) -and (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0)) "Unsafe file: $path"
+}
+$here=Assert-Local (Split-Path -Parent $PSCommandPath)
+$binary=Join-Path $here 'r22-czkawka-core-tests.exe'
+$stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
+$nonce=[Guid]::NewGuid().ToString('N')
+$token=[Guid]::NewGuid().ToString('N')
+$results=Join-Path $here "R22-Auto-results-$stamp-$($nonce.Substring(0,8))"
+[void](New-Item -ItemType Directory -Path $results)
+$report=Join-Path $results 'R22-Auto-summary.json'
+$progress=Join-Path $results 'R22-Auto-progress.txt'
+$root=Join-Path 'W:\Incoming' "Krokiet_R22_Test_$nonce"
+$offline=$root+'_offline'
+$outside=Join-Path 'W:\' "Incoming_R22_Test_$nonce"
+$marker='.krokiet-r22-owned'
+$createdIn=$false;$createdOut=$false;$running=$null;$unsafeRunning=$false;$seedCache=$null
+$state=[ordered]@{status='STARTED';runner='R22-auto-v1';started=(Get-Date).ToString('o');ended=$null;mapping='NOT_VERIFIED';fixture='NOT_CREATED';test_binary_sha256=$null;scans=@();cases=@();cleanup='NOT_NEEDED';error=$null;network_test='Owned folder unavailable/restored; actual NAS or W: disconnection not performed';cache_policy='Fresh seed; identical legacy BLAKE3 prehash/full-hash caches; production caches untouched; fresh SQLite per scan'}
+function Note([string]$message){$message | Tee-Object -FilePath $progress -Append | Out-Host}
+function Save-Summary{$state | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $report -Encoding UTF8}
+$baseTime=[DateTime]::UtcNow.AddMinutes(-10)
+$inManifest=@{'a1.dat'=1;'a2.dat'=1;'a3.dat'=1;'b1.dat'=2;'b2.dat'=2;'c1.dat'=3;'c2.dat'=3;'r1.dat'=4;'r2.dat'=4;'u1.dat'=5}
+$outManifest=@{'o1.dat'=6;'o2.dat'=6}
+function Fixture-Bytes([int]$tag){
+    $data=New-Object byte[] 524288
+    $data[262144]=[byte]$tag
+    return ,$data
+}
+$hashes=@{}
+for($i=1;$i -le 6;$i++){
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$hashes[$i]=([BitConverter]::ToString($sha.ComputeHash([byte[]](Fixture-Bytes $i)))).Replace('-','')}finally{$sha.Dispose()}
+}
+function Assert-Owned([string]$dir){
+    Assert-Share
+    Require ($dir -ceq $root -or $dir -ceq $offline -or $dir -ceq $outside) 'Refusing non-fixture path.'
+    Assert-Dir $dir
+    $owner=Join-Path $dir $marker
+    Assert-Regular $owner
+    Require ([IO.File]::ReadAllText($owner) -ceq $token) 'Fixture ownership token mismatch.'
+}
+function Assert-Manifest([string]$dir,$manifest){
+    Assert-Owned $dir
+    $children=@(Get-ChildItem -LiteralPath $dir -Force)
+    Require ($children.Count -eq $manifest.Count+1) "Fixture has unexpected or missing children: $dir"
+    foreach($child in $children){
+        Assert-Regular $child.FullName
+        if($child.Name -ceq $marker){continue}
+        Require ($manifest.ContainsKey($child.Name)) "Unexpected fixture filename: $($child.Name)"
+        Require (($child.Length -eq 524288) -and ((Get-FileHash -LiteralPath $child.FullName -Algorithm SHA256).Hash -eq $hashes[[int]$manifest[$child.Name]])) "Fixture changed unexpectedly: $($child.Name)"
+    }
+}
+function Create-File([string]$dir,[string]$name,[int]$tag){
+    Assert-Owned $dir
+    Require ($name -match '^[a-z][1-3]\.dat$') 'Unexpected fixture name.'
+    $p=Join-Path $dir $name
+    $f=[IO.File]::Open($p,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$data=[byte[]](Fixture-Bytes $tag);$f.Write($data,0,$data.Length)}finally{$f.Dispose()}
+    [IO.File]::SetLastWriteTimeUtc($p,$baseTime)
+}
+function Create-Owned([string]$dir){
+    Assert-Share
+    Require ($dir -ceq $root -or $dir -ceq $outside) 'Refusing new fixture path.'
+    Require (-not (Test-Path -LiteralPath $dir)) 'Fixture name collision.'
+    [void](New-Item -ItemType Directory -Path $dir)
+    if($dir -ceq $root){$script:createdIn=$true}else{$script:createdOut=$true}
+    $owner=Join-Path $dir $marker
+    $f=[IO.File]::Open($owner,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$b=[Text.Encoding]::ASCII.GetBytes($token);$f.Write($b,0,$b.Length)}finally{$f.Dispose()}
+}
+function Copy-Seed([string]$destination){
+    foreach($name in $seedFiles){
+        $p=Join-Path $script:seedCache $name
+        Assert-Regular $p
+        Copy-Item -LiteralPath $p -Destination (Join-Path $destination $name)
+        Require ((Get-FileHash -LiteralPath $p).Hash -eq (Get-FileHash -LiteralPath (Join-Path $destination $name)).Hash) 'Seed copy differed.'
+    }
+}
+function Run-Case([string]$case,[string]$mode){
+    if($case -eq 'unavailable'){
+        Require (-not (Test-Path -LiteralPath $root)) 'Unavailable root still exists.'
+        Assert-Manifest $offline $inManifest
+    }else{Assert-Manifest $root $inManifest}
+    Assert-Manifest $outside $outManifest
+    $caseDir=Join-Path $results "$case-$mode"
+    $cache=Join-Path $caseDir 'cache';$config=Join-Path $caseDir 'config';$app=Join-Path $caseDir 'localappdata'
+    [void](New-Item -ItemType Directory -Path $caseDir)
+    [void](New-Item -ItemType Directory -Path $cache,$config,$app)
+    if($case -ne 'seed'){Copy-Seed $cache}
+    $env:CZKAWKA_CACHE_PATH=$cache;$env:CZKAWKA_CONFIG_PATH=$config;$env:LOCALAPPDATA=$app
+    $env:KROKIET_R22_NONCE=$nonce;$env:KROKIET_R22_TOKEN=$token;$env:KROKIET_R22_ACK='verified-synology-owned-fixtures-only'
+    $env:KROKIET_R22_CASE=$case;$env:KROKIET_R22_CACHE=$cache;$env:KROKIET_R22_CONFIG=$config
+    $env:KROKIET_V26K_DIRECT_FALLBACK_ROOT='W:\Incoming';$env:KROKIET_V26L_DIRECTORY_ID_ROOT='W:\Incoming'
+    $env:KROKIET_V26W_SINGLE_CANDIDATE_DIRECT='1';$env:KROKIET_V26O_TRAVERSAL_DIAG='1'
+    $env:KROKIET_TRAVERSAL_WORKERS='4';$env:KROKIET_HARDLINK_WORKERS='2'
+    $env:KROKIET_BENCHMARK_RUN_ID="R21-R22-$nonce-$case-$mode";$env:KROKIET_BENCHMARK_MODE='directory';$env:KROKIET_R21_CACHE_PROFILE=$mode
+    Remove-Item Env:KROKIET_V26X_SKIP_CACHE_EXISTS_ROOT -ErrorAction SilentlyContinue
+    if($mode -eq 'fast'){$env:KROKIET_V26X_SKIP_CACHE_EXISTS_ROOT='W:\Incoming'}
+    $stdout=Join-Path $caseDir 'stdout.txt';$stderr=Join-Path $caseDir 'stderr.txt'
+    Note "Running $case / $mode"
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    $script:running=Start-Process -FilePath $binary -ArgumentList @('v26al_r22_run_owned_fixture_case','--nocapture','--test-threads=1') -WorkingDirectory $here -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru
+    if(-not $script:running.WaitForExit(180000)){
+        try{$script:running.Kill();Require ($script:running.WaitForExit(10000)) 'Fixture process did not stop.'}catch{$script:unsafeRunning=$true}
+        throw 'Fixture scan exceeded 180 seconds; suite stopped.'
+    }
+    $timer.Stop()
+    $code=$script:running.ExitCode;$script:running=$null
+    Require ($code -eq 0) "R22 engine test failed ($case/$mode, exit $code); see stdout/stderr."
+    $engine=Read-Log (Join-Path $cache 'r22-engine.log')
+    $checkpoint=''
+    if($case -ne 'unavailable'){$checkpoint=Read-Log (Join-Path $cache 'duplicate_checkpoint_events.log')}
+    $entry=Parse-Case $case $mode (Read-Log $stdout) $engine $checkpoint
+    if($case -eq 'unavailable'){
+        foreach($name in $seedFiles){
+            Require ((Get-FileHash -LiteralPath (Join-Path $cache $name)).Hash -eq (Get-FileHash -LiteralPath (Join-Path $script:seedCache $name)).Hash) 'Unavailable source modified seeded cache.'
+        }
+        Require (-not (Test-Path -LiteralPath (Join-Path $cache 'duplicate_checkpoint_events.log'))) 'Unavailable source unexpectedly began hashing.'
+        Assert-Manifest $offline $inManifest
+    }else{Assert-Manifest $root $inManifest}
+    Assert-Manifest $outside $outManifest
+    $entry | Add-Member -NotePropertyName wall_ms -NotePropertyValue $timer.ElapsedMilliseconds
+    $state.scans+= $entry
+    Save-Summary
+    Note "PASS $case / $mode groups=$($entry.groups) members=$($entry.members)"
+    if($case -eq 'seed'){$script:seedCache=$cache}
+    return $entry
+}
+function Run-Pair([string]$case){
+    $r=Run-Case $case 'reference'
+    $f=Run-Case $case 'fast'
+    Equal-Case $r $f
+    $state.cases+= [pscustomobject][ordered]@{case=$case;status='PASS';groups=$f.groups;members=$f.members;fingerprint=$f.fingerprint;reference_new_hashes=$r.new_hashes;fast_new_hashes=$f.new_hashes}
+    Save-Summary
+}
+function Cleanup-Owned([string]$dir,$manifest){
+    Assert-Manifest $dir $manifest
+    # Only individually verified owned files and marker; never recursive delete.
+    foreach($name in $manifest.Keys){$p=Join-Path $dir $name;Assert-Regular $p;Remove-Item -LiteralPath $p}
+    Remove-Item -LiteralPath (Join-Path $dir $marker)
+    Require (@(Get-ChildItem -LiteralPath $dir -Force).Count -eq 0) 'Fixture changed during cleanup; leave directory.'
+    [IO.Directory]::Delete($dir,$false)
+}
+$original=@{};$envKeys=@('CZKAWKA_CACHE_PATH','CZKAWKA_CONFIG_PATH','LOCALAPPDATA','DISABLE_FILE_LOGGING')
+foreach($e in @(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.Name -in $envKeys})){$original[$e.Name]=$e.Value}
+try{
+    Note 'R22 automated cache safety suite: 1 seed plus 8 Reference/Fast pairs.'
+    $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    Require (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'Run normally, not as administrator.'
+    Require ((@(Get-Process -Name 'krokiet','r22-czkawka-core-tests' -ErrorAction SilentlyContinue)).Count -eq 0) 'Close Krokiet and any existing R22 test process.'
+    Assert-Share;Assert-Regular $binary
+    $state.mapping='VERIFIED_192.168.45.21_DATA'
+    $state.test_binary_sha256=(Get-FileHash -LiteralPath $binary).Hash.ToLowerInvariant()
+    foreach($e in @(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.Name -in $envKeys})){if($e.Name -ne 'LOCALAPPDATA'){Remove-Item "Env:$($e.Name)" -ErrorAction SilentlyContinue}}
+    Require (-not (Test-Path -LiteralPath $offline)) 'Offline fixture name collision.'
+    Create-Owned $root;Create-Owned $outside
+    foreach($name in $inManifest.Keys){Create-File $root $name $inManifest[$name]}
+    foreach($name in $outManifest.Keys){Create-File $outside $name $outManifest[$name]}
+    Assert-Manifest $root $inManifest;Assert-Manifest $outside $outManifest
+    $state.fixture='CREATED_12_DISPOSABLE_FILES';Save-Summary
+    [void](Run-Case 'seed' 'reference')
+    Run-Pair 'warm'
+
+    Assert-Manifest $root $inManifest
+    Remove-Item -LiteralPath (Join-Path $root 'a3.dat');$inManifest.Remove('a3.dat')
+    Run-Pair 'deleted'
+
+    Assert-Manifest $root $inManifest
+    [IO.File]::Move((Join-Path $root 'r2.dat'),(Join-Path $root 'r3.dat'))
+    $inManifest.Remove('r2.dat');$inManifest['r3.dat']=4
+    Run-Pair 'renamed'
+
+    Assert-Manifest $root $inManifest
+    $p=Join-Path $root 'b2.dat';$before=[IO.File]::GetLastWriteTimeUtc($p)
+    $f=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try{$data=[byte[]](Fixture-Bytes 3);$f.Write($data,0,$data.Length)}finally{$f.Dispose()}
+    $inManifest['b2.dat']=3
+    [IO.File]::SetLastWriteTimeUtc($p,$baseTime.AddSeconds(30))
+    Require (([IO.File]::GetLastWriteTimeUtc($p)-$before).TotalSeconds -ge 2) 'SMB modification timestamp did not change.'
+    Run-Pair 'modified'
+
+    Assert-Manifest $root $inManifest
+    Create-File $root 'b3.dat' 2;$inManifest['b3.dat']=2
+    Run-Pair 'added'
+
+    Assert-Manifest $outside $outManifest
+    Remove-Item -LiteralPath (Join-Path $outside 'o1.dat');$outManifest.Remove('o1.dat')
+    Run-Pair 'outside'
+
+    Assert-Manifest $root $inManifest
+    Require (-not (Test-Path -LiteralPath $offline)) 'Offline fixture name collision.'
+    [IO.Directory]::Move($root,$offline)
+    try{Run-Pair 'unavailable'}finally{
+        if(-not $unsafeRunning){
+            Assert-Manifest $offline $inManifest
+            Require (-not (Test-Path -LiteralPath $root)) 'Original fixture name unexpectedly exists; refuse restore.'
+            [IO.Directory]::Move($offline,$root)
+        }
+    }
+    Run-Pair 'reconnected'
+    Require ($state.scans.Count -eq 17 -and $state.cases.Count -eq 8) 'Incomplete suite.'
+    $state.status='PASS_ALL_CASES'
+}catch{
+    $state.status='STOPPED_OR_NOT_VERIFIED';$state.error=$_.Exception.Message
+    Note ("STOPPED: "+$state.error)
+}finally{
+    if($null -ne $running -and -not $running.HasExited){
+        try{$running.Kill();Require ($running.WaitForExit(10000)) 'Fixture process still running'}catch{$unsafeRunning=$true}
+    }
+    try{
+        if($unsafeRunning){throw 'Fixture process may still be running; cleanup refused.'}
+        if($createdIn){
+            $a=Test-Path -LiteralPath $root;$b=Test-Path -LiteralPath $offline
+            Require ($a -xor $b) 'Missing or ambiguous owned fixture; cleanup refused.'
+            if($a){Cleanup-Owned $root $inManifest}else{Cleanup-Owned $offline $inManifest}
+        }
+        if($createdOut){Cleanup-Owned $outside $outManifest}
+        if($createdIn -or $createdOut){$state.cleanup='PASS'}
+    }catch{
+        $state.cleanup='FAILED_MANUAL_REVIEW';$state.status='STOPPED_OR_NOT_VERIFIED'
+        $msg=$_.Exception.Message
+        if($null -eq $state.error){$state.error=$msg}else{$state.error+="; cleanup: $msg"}
+        Note ("CLEANUP REFUSED: "+$msg)
+    }
+    $state.ended=(Get-Date).ToString('o');Save-Summary
+    foreach($e in @(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.Name -in $envKeys})){Remove-Item "Env:$($e.Name)" -ErrorAction SilentlyContinue}
+    foreach($key in $original.Keys){Set-Item "Env:$key" $original[$key]}
+    Note ("FINAL "+$state.status+" cleanup="+$state.cleanup)
+    Note "Upload only $report"
+}
+if($state.status -ne 'PASS_ALL_CASES'){exit 1}
+exit 0
