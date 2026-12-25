@@ -19,11 +19,22 @@ function Capture([string]$log,[string]$pattern,[string]$description){
 }
 function Parse-Run([string]$runId,[string]$mode,[string]$stages,[string]$engine,[string]$parity,[string]$checkpoint){
     $escaped=[regex]::Escape($runId)
-    $end=Capture $stages '(?m)\bSCAN_ENDED\s+stage=scan duration_ms=(\d+)\s*$' 'completed scan'
+    # The CLI --exit path can close before the GUI stage logger flushes.
+    # Use core duration consistently for every run, not only as a fallback.
+    $done=OneMatch $engine '(?m)^.*\[czkawka_core::tools::duplicate::traits\][^\r\n]* - find_duplicates: Done in (\d+(?:\.\d+)?)(ms|s)[ \t\r]*$' 'completed duplicate engine scan'
+    $elapsed=[double]::Parse($done.Groups[1].Value,[Globalization.CultureInfo]::InvariantCulture)
+    $end=[int64][Math]::Round($(if($done.Groups[2].Value -eq 's'){$elapsed*1000}else{$elapsed}))
+    Require ($end -gt 0) 'Invalid engine scan duration.'
+    $guiEnds=[regex]::Matches($stages,'(?m)\bSCAN_ENDED\s+stage=scan duration_ms=(\d+)[ \t\r]*$')
+    Require ($guiEnds.Count -le 1) 'Multiple GUI scan completion records.'
+    $guiEnd=$null
+    if($guiEnds.Count -eq 1){$guiEnd=[int64]$guiEnds[0].Groups[1].Value}
     $start=OneMatch $engine ("NAS_BENCHMARK_CONFIG run_id="+$escaped+' requested=directory effective=directory label_matches=true pid=\d+ candidate_files=(\d+) direct_matches=(\d+) directory_matches=(\d+)') 'verified engine mode'
     Require (($start.Groups[1].Value -eq $start.Groups[2].Value) -and ($start.Groups[1].Value -eq $start.Groups[3].Value)) 'Not all hard-link candidates were inside the verified NAS root.'
     $p=OneMatch $parity ("(?m)^run_id="+$escaped+' mode=directory groups=(\d+) members=(\d+) blake3=([a-f0-9]{64})\s*$') 'duplicate membership fingerprint'
     Require (([int]$p.Groups[1].Value -gt 0) -and ([int]$p.Groups[2].Value -gt [int]$p.Groups[1].Value)) 'Empty or invalid duplicate groups.'
+    $engineParity=OneMatch $engine ("NAS_RESULT_PARITY run_id="+$escaped+' mode=directory groups=(\d+) members=(\d+) blake3=([a-f0-9]{64})(?:\s|$)') 'engine duplicate membership fingerprint'
+    Require (($engineParity.Groups[1].Value -eq $p.Groups[1].Value) -and ($engineParity.Groups[2].Value -eq $p.Groups[2].Value) -and ($engineParity.Groups[3].Value -ceq $p.Groups[3].Value) -and ($engineParity.Index -lt $done.Index)) 'Engine completion and duplicate parity disagree.'
     $pre=Capture $stages 'STAGE_END\s+stage=Duplicate\(LoadingPreHashCache\(Loading\)\) duration_ms=(\d+)' 'prehash cache stage'
     $full=Capture $stages 'STAGE_END\s+stage=Duplicate\(LoadingHashCache\(Loading\)\) duration_ms=(\d+)' 'full hash cache stage'
     $trav=Capture $stages 'STAGE_END\s+stage=CollectingFiles\(Size\) duration_ms=(\d+)' 'directory stage'
@@ -50,7 +61,7 @@ function Parse-Run([string]$runId,[string]$mode,[string]$stages,[string]$engine,
     Require (([int64]$hash.Groups[1].Value -eq [int64]$p.Groups[2].Value) -and (([int64]$hash.Groups[2].Value+[int64]$hash.Groups[3].Value) -eq [int64]$hash.Groups[1].Value)) 'Cached hash accounting differs from the expected duplicate members.'
     $skipped=($cacheRows | Measure-Object -Property skipped_exists -Sum).Sum
     return [pscustomobject][ordered]@{
-        run_id=$runId; mode=$mode; total_ms=$end; traversal_ms=$trav; hardlinks_ms=$hard
+        run_id=$runId; mode=$mode; total_ms=$end; timing_source='engine_find_duplicates'; gui_total_ms=$guiEnd; traversal_ms=$trav; hardlinks_ms=$hard
         prehash_cache_ms=$pre; full_hash_cache_ms=$full; cache_total_ms=($pre+$full)
         groups=[int]$p.Groups[1].Value; members=[int]$p.Groups[2].Value; fingerprint=$p.Groups[3].Value
         candidates=[int64]$hash.Groups[1].Value; legacy_hits=[int64]$hash.Groups[2].Value; sqlite_hits=[int64]$hash.Groups[3].Value; new_hashes=0
@@ -114,9 +125,23 @@ NAS_DIAG_V26L directory_identity queries=2 errors=0
         $e+="`nNAS_DIAG_R21 cache_profile cache=$f mode=fast forced=true normally_due=false`nNAS_DIAG_R21 cache_result cache=$f mode=fast skipped_exists=2 entries_before=3 entries_after=3 timestamp_unchanged=true`nNAS_DIAG_R21A cache_scope cache=$f exact_matches=0 normalized_matches=2 outside_scope=1 skipped_exists=2 exercised=true"
     }
     $p="run_id=$id mode=directory groups=1 members=2 blake3=$fp"
+    $e+="`n2026-01-01 00:00:10.010 [INFO] [czkawka_core::tools::duplicate::core] (15) core.rs:1128 - NAS_RESULT_PARITY $p (canonical_group_membership; no_paths)`n2026-01-01 00:00:10.012 [INFO] [czkawka_core::tools::duplicate::traits] (15) traits.rs:76 - find_duplicates: Done in 10.00s"
     $c='FULL_HASH_CACHE_SUMMARY algorithm=Blake3 candidates=2 legacy_hits=2 sqlite_hits=0 misses=0 bytes_to_hash=0'
     $r=Parse-Run $id 'fast' $s $e $p $c
-    Require (($r.total_ms -eq 10000) -and ($r.skipped_exists -eq 4) -and ($r.cache_total_ms -eq 7000)) 'Synthetic Fast test failed.'
+    Require (($r.total_ms -eq 10000) -and ($r.gui_total_ms -eq 10000) -and ($r.skipped_exists -eq 4) -and ($r.cache_total_ms -eq 7000)) 'Synthetic Fast test failed.'
+    # Regression: auto-exit left SavingHashCache open, but engine and parity completed.
+    $truncated=$s.Replace('SCAN_ENDED stage=scan duration_ms=10000','STAGE_START stage=Duplicate(SavingHashCache)')
+    $cli=Parse-Run $id 'fast' $truncated $e $p $c
+    Require (($cli.total_ms -eq 10000) -and ($null -eq $cli.gui_total_ms) -and ($cli.skipped_exists -eq 4)) 'Auto-exit regression failed.'
+    $bad=$false
+    try{[void](Parse-Run $id 'fast' $truncated ($e.Replace('find_duplicates: Done in','find_duplicates: interrupted after')) $p $c)}catch{$bad=$true}
+    Require $bad 'Incomplete engine scan was accepted.'
+    $bad=$false
+    try{[void](Parse-Run $id 'fast' $truncated $e ($p.Replace($fp,('b'*64))) $c)}catch{$bad=$true}
+    Require $bad 'Mismatched engine/parity fingerprint was accepted.'
+    $bad=$false
+    try{[void](Parse-Run $id 'fast' $truncated ($e+"`n"+($e -split "`n")[-1]) $p $c)}catch{$bad=$true}
+    Require $bad 'Multiple engine completion records were accepted.'
     $bad=$false
     try{[void](Parse-Run $id 'fast' $s ($e.Replace('exercised=true','exercised=false')) $p $c)}catch{$bad=$true}
     Require $bad 'Unexercised fast run was accepted.'
@@ -137,7 +162,7 @@ $results=Join-Path $here ("R21A-Auto-results-"+$stamp+"-"+[Guid]::NewGuid().ToSt
 $summaryPath=Join-Path $results 'R21A-Auto-summary.json'
 $progressPath=Join-Path $results 'R21A-Auto-progress.txt'
 $state=[ordered]@{
-    status='STARTED'; started=(Get-Date).ToString('o'); ended=$null; sequence=@('reference','fast','fast','reference')
+    status='STARTED'; runner_version='2'; timing_source='engine_find_duplicates'; started=(Get-Date).ToString('o'); ended=$null; sequence=@('reference','fast','fast','reference')
     scan_source='W:\Incoming'; policy='Four fresh processes, identical copied saved preset and BLAKE3 cache snapshot; no NAS writes.'
     preset_index=$null; executable_sha256=$null; earlier_pair=$null; scans=@(); statistics=$null; error=$null
 }
@@ -149,7 +174,7 @@ $existing=@(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.
 foreach($entry in $existing){$original[$entry.Name]=$entry.Value}
 $originalLocal=$env:LOCALAPPDATA
 try{
-    Note "R21A automatic benchmark: Reference, Fast, Fast, Reference."
+    Note "R21A automatic benchmark v2: Reference, Fast, Fast, Reference."
     $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     Require (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'Run normally from Explorer, not as administrator.'
     Require (Test-Path -LiteralPath $exe -PathType Leaf) 'Place both helper files in the extracted R21A build #287 directory next to krokiet.exe.'
@@ -249,7 +274,7 @@ try{
             Require (($entry.fingerprint -ceq $first.fingerprint) -and ($entry.groups -eq $first.groups) -and ($entry.members -eq $first.members)) 'Duplicate membership mismatch. No further scans started.'
             for($j=0;$j -lt $first.cache_records.Count;$j++){Require ($entry.cache_records[$j].entries_before -eq $first.cache_records[$j].entries_before) 'Cache seed entry counts changed between scans.'}
         }
-        Note "Scan $n complete: $([Math]::Round($entry.total_ms/1000.0,3))s; skipped=$($entry.skipped_exists); groups=$($entry.groups); members=$($entry.members); parity passed."
+        Note "Scan $n complete: $([Math]::Round($entry.total_ms/1000.0,3))s engine time; skipped=$($entry.skipped_exists); groups=$($entry.groups); members=$($entry.members); parity passed."
     }
     $fast=@($state.scans | Where-Object {$_.mode -eq 'fast'});$reference=@($state.scans | Where-Object {$_.mode -eq 'reference'})
     Require (($fast.Count -eq 2) -and ($reference.Count -eq 2)) 'Incomplete four-scan sequence.'

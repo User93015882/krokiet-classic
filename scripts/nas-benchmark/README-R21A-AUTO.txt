@@ -1,8 +1,13 @@
-Krokiet Classic R21A automatic four-scan benchmark
+Krokiet Classic R21A automatic four-scan benchmark v2
 =================================================
 
 Requires the AL-R21A-NAS release from Windows build #287 (caf1ccd).
 No new executable or Windows build is required.
+
+Version 2 fixes the false stop after an automatic GUI exit. Replace
+both previous helper files. The engine completion record and its
+matching duplicate fingerprint are required for every scan. Timing
+uses the engine consistently; the GUI time is recorded only if present.
 
 1. Fully close Krokiet. Make sure W:\Incoming is still visible in
    normal (non-administrator) Windows Explorer.
@@ -30,7 +35,7 @@ uses the existing CLI --tool duplicates --preset N --scan --exit.
 It isolates logs under its local per-run folders and does not write
 files to the NAS. It does not delete/move/link any result.
 
-The summary includes run IDs, timing breakdown, cache counters,
+The summary includes run IDs, engine timing and stage breakdown, cache counters,
 fingerprints, and mean/median statistics for the four additional runs.
 The benchmark stops if a scan has errors, a fingerprint changes,
 new hashes are required, the Fast path is not exercised, or automatic
