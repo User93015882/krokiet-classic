@@ -268,3 +268,16 @@ R21 CONTROLLED CACHE MAINTENANCE A/B PROFILE (EXPERIMENT, NOT DEFAULT)
   maintenance behaviour; experimental environment variables are reset by
   the R20 and R21 launchers. No automatic activation in standard use.
 - No change to scanner, hashing, SQLite checkpoint or deletion algorithms.
+
+R21A CACHE PATH SCOPE CORRECTION (R21 Fast run on 25 December 2026)
+- R21 Fast was configured correctly, but both caches reported skipped_exists=0.
+- R21A uses a component-safe Windows scope check for the verified mapped drive
+  W:\Incoming, recognising drive/folder case variations and verbatim drive paths.
+  UNC aliases, siblings, relative paths, other drives, and parent traversal are
+  not accepted. No cache keys or hash decisions are changed.
+- NAS_DIAG_R21A cache_scope reports exact and normalized matches, outside-scope
+  records, skipped existence probes and whether Fast was actually exercised.
+- If exercised=false, the test is not useful as a Fast performance comparison.
+- Repeat R21-Fast.cmd only after Windows CI has passed. Do not run Reference
+  until nonzero skips have been confirmed. The ordinary maintenance path and
+  verified NAS launch safeguards remain intact.
