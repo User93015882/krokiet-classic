@@ -1,0 +1,271 @@
+# One-click R21A warm-cache A/B test. Windows PowerShell 5.1.
+# Uses the existing release GUI CLI, not synthetic key presses.
+# All benchmark writes are confined to a new local results directory.
+param([switch]$SelfTest)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+
+function Require([bool]$condition,[string]$message){
+    if(-not $condition){throw $message}
+}
+function OneMatch([string]$inputText,[string]$pattern,[string]$description){
+    $matchesFound=[regex]::Matches($inputText,$pattern,[Text.RegularExpressions.RegexOptions]::Multiline)
+    Require ($matchesFound.Count -eq 1) "Expected exactly one $description; found $($matchesFound.Count)"
+    return $matchesFound[0]
+}
+function Capture([string]$log,[string]$pattern,[string]$description){
+    $m=OneMatch $log $pattern $description
+    return [int64]$m.Groups[1].Value
+}
+function Parse-Run([string]$runId,[string]$mode,[string]$stages,[string]$engine,[string]$parity,[string]$checkpoint){
+    $escaped=[regex]::Escape($runId)
+    $end=Capture $stages '(?m)\bSCAN_ENDED\s+stage=scan duration_ms=(\d+)\s*$' 'completed scan'
+    $start=OneMatch $engine ("NAS_BENCHMARK_CONFIG run_id="+$escaped+' requested=directory effective=directory label_matches=true pid=\d+ candidate_files=(\d+) direct_matches=(\d+) directory_matches=(\d+)') 'verified engine mode'
+    Require (($start.Groups[1].Value -eq $start.Groups[2].Value) -and ($start.Groups[1].Value -eq $start.Groups[3].Value)) 'Not all hard-link candidates were inside the verified NAS root.'
+    $p=OneMatch $parity ("(?m)^run_id="+$escaped+' mode=directory groups=(\d+) members=(\d+) blake3=([a-f0-9]{64})\s*$') 'duplicate membership fingerprint'
+    Require (([int]$p.Groups[1].Value -gt 0) -and ([int]$p.Groups[2].Value -gt [int]$p.Groups[1].Value)) 'Empty or invalid duplicate groups.'
+    $pre=Capture $stages 'STAGE_END\s+stage=Duplicate\(LoadingPreHashCache\(Loading\)\) duration_ms=(\d+)' 'prehash cache stage'
+    $full=Capture $stages 'STAGE_END\s+stage=Duplicate\(LoadingHashCache\(Loading\)\) duration_ms=(\d+)' 'full hash cache stage'
+    $trav=Capture $stages 'STAGE_END\s+stage=CollectingFiles\(Size\) duration_ms=(\d+)' 'directory stage'
+    $hard=Capture $stages 'STAGE_END\s+stage=Duplicate\(HidingHardLinks\) duration_ms=(\d+)' 'hard-link stage'
+    $d=OneMatch $engine 'NAS_DIAG_V26O traversal .*?read_dir_failures=(\d+).*?metadata_failures=(\d+)' 'traversal diagnostics'
+    Require (($d.Groups[1].Value -eq '0') -and ($d.Groups[2].Value -eq '0')) 'Traversal or metadata failure; refusing timing comparison.'
+    $identity=OneMatch $engine 'NAS_DIAG_V26L directory_identity queries=(\d+) errors=(\d+)' 'identity diagnostics'
+    Require (([int]$identity.Groups[1].Value -gt 0) -and ($identity.Groups[2].Value -eq '0')) 'Directory identity was not exercised or had errors.'
+    $cacheRows=@()
+    foreach($file in @('cache_duplicates_Blake3_prehash_120.bin','cache_duplicates_Blake3_120.bin')){
+        $name=[regex]::Escape($file)
+        [void](OneMatch $engine ("NAS_DIAG_R21 cache_profile cache="+$name+" mode="+$mode+' forced=true normally_due=(true|false)') 'forced cache profile')
+        $r=OneMatch $engine ("NAS_DIAG_R21 cache_result cache="+$name+" mode="+$mode+' skipped_exists=(\d+) entries_before=(\d+) entries_after=(\d+) timestamp_unchanged=true') 'cache maintenance report'
+        $skips=[int64]$r.Groups[1].Value
+        $before=[int64]$r.Groups[2].Value
+        if($mode -eq 'fast'){
+            $scope=OneMatch $engine ("NAS_DIAG_R21A cache_scope cache="+$name+' exact_matches=(\d+) normalized_matches=(\d+) outside_scope=(\d+) skipped_exists=(\d+) exercised=true') 'R21A scope diagnostic'
+            Require (($skips -gt 0) -and ($skips -eq [int64]$scope.Groups[4].Value) -and ($skips -eq ([int64]$scope.Groups[1].Value+[int64]$scope.Groups[2].Value))) 'Fast mode did not bypass verified cache checks.'
+        }else{Require ($skips -eq 0) 'Reference unexpectedly skipped existence checks.'}
+        $cacheRows+= [pscustomobject][ordered]@{cache=$file; skipped_exists=$skips; entries_before=$before; entries_after=[int64]$r.Groups[3].Value}
+    }
+    $hash=OneMatch $checkpoint 'FULL_HASH_CACHE_SUMMARY\s+algorithm=Blake3 candidates=(\d+) legacy_hits=(\d+) sqlite_hits=(\d+) misses=(\d+) bytes_to_hash=(\d+)' 'BLAKE3 full hash cache summary'
+    Require (([int64]$hash.Groups[4].Value -eq 0) -and ([int64]$hash.Groups[5].Value -eq 0)) 'This is not a fully cached scan (new hashes required); do not compare it with the earlier warm runs.'
+    Require (([int64]$hash.Groups[1].Value -eq [int64]$p.Groups[2].Value) -and (([int64]$hash.Groups[2].Value+[int64]$hash.Groups[3].Value) -eq [int64]$hash.Groups[1].Value)) 'Cached hash accounting differs from the expected duplicate members.'
+    $skipped=($cacheRows | Measure-Object -Property skipped_exists -Sum).Sum
+    return [pscustomobject][ordered]@{
+        run_id=$runId; mode=$mode; total_ms=$end; traversal_ms=$trav; hardlinks_ms=$hard
+        prehash_cache_ms=$pre; full_hash_cache_ms=$full; cache_total_ms=($pre+$full)
+        groups=[int]$p.Groups[1].Value; members=[int]$p.Groups[2].Value; fingerprint=$p.Groups[3].Value
+        candidates=[int64]$hash.Groups[1].Value; legacy_hits=[int64]$hash.Groups[2].Value; sqlite_hits=[int64]$hash.Groups[3].Value; new_hashes=0
+        identity_queries=[int64]$identity.Groups[1].Value; skipped_exists=[int64]$skipped; cache_records=$cacheRows
+    }
+}
+function Assert-LocalFolder([string]$path){
+    Require ([IO.Path]::IsPathRooted($path)) 'Expected an absolute local folder.'
+    $full=[IO.Path]::GetFullPath($path)
+    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($full))
+    Require ($drive.DriveType -eq [IO.DriveType]::Fixed) 'Benchmark files must be on a fixed local Windows disk, not the NAS.'
+    $item=Get-Item -LiteralPath $full -Force
+    Require ($item.PSIsContainer) 'Expected a directory.'
+    while($null -ne $item){
+        Require (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) 'A local directory is a reparse point; refusing ambiguous writes.'
+        $item=$item.Parent
+    }
+    return $full
+}
+function Assert-Share{
+    $drive=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='W:'" -ErrorAction Stop
+    Require ($null -ne $drive) 'W: is not visible to this process.'
+    Require (($drive.DriveType -eq 4) -and (([string]$drive.ProviderName).TrimEnd('\') -ieq '\\192.168.45.21\data')) 'W: does not map to the expected Synology share.'
+    Require (Test-Path -LiteralPath 'W:\Incoming' -PathType Container) 'W:\Incoming is unavailable.'
+    $item=Get-Item -LiteralPath 'W:\Incoming' -Force
+    Require (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) 'Source is a reparse point; refusing scan.'
+}
+function Copy-PlainFile([string]$source,[string]$destination){
+    $item=Get-Item -LiteralPath $source -Force
+    Require ((-not $item.PSIsContainer) -and (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0)) 'Source snapshot contains a non-regular file.'
+    Copy-Item -LiteralPath $source -Destination $destination
+}
+function Read-Log([string]$path){
+    Require (Test-Path -LiteralPath $path -PathType Leaf) "Missing expected local log: $([IO.Path]::GetFileName($path))"
+    return [string](Get-Content -LiteralPath $path -Raw -Encoding UTF8)
+}
+function Stats($rows,[string]$field){
+    $v=@($rows | ForEach-Object {[double]($_.$field)/1000.0} | Sort-Object)
+    Require ($v.Count -gt 0) 'No timings available.'
+    $mean=($v | Measure-Object -Average).Average
+    if($v.Count % 2 -eq 0){$median=($v[$v.Count/2-1]+$v[$v.Count/2])/2}
+    else{$median=$v[[int][Math]::Floor($v.Count/2)]}
+    return [ordered]@{n=$v.Count; mean_s=[Math]::Round($mean,3); median_s=[Math]::Round($median,3); values_s=$v}
+}
+if($SelfTest){
+    # Synthetic aggregate logs: no filesystem or NAS access.
+    $id='R21-auto-test-1-fast'; $fp='a'*64
+    $s=@'
+STAGE_END stage=CollectingFiles(Size) duration_ms=1000
+STAGE_END stage=Duplicate(HidingHardLinks) duration_ms=2000
+STAGE_END stage=Duplicate(LoadingPreHashCache(Loading)) duration_ms=3000
+STAGE_END stage=Duplicate(LoadingHashCache(Loading)) duration_ms=4000
+SCAN_ENDED stage=scan duration_ms=10000
+'@
+    $e=@"
+NAS_BENCHMARK_CONFIG run_id=$id requested=directory effective=directory label_matches=true pid=123 candidate_files=4 direct_matches=4 directory_matches=4
+NAS_DIAG_V26O traversal total_ms=1000 read_dir_calls=7 read_dir_failures=0 metadata_calls=4 metadata_failures=0
+NAS_DIAG_V26L directory_identity queries=2 errors=0
+"@
+    foreach($f in @('cache_duplicates_Blake3_prehash_120.bin','cache_duplicates_Blake3_120.bin')){
+        $e+="`nNAS_DIAG_R21 cache_profile cache=$f mode=fast forced=true normally_due=false`nNAS_DIAG_R21 cache_result cache=$f mode=fast skipped_exists=2 entries_before=3 entries_after=3 timestamp_unchanged=true`nNAS_DIAG_R21A cache_scope cache=$f exact_matches=0 normalized_matches=2 outside_scope=1 skipped_exists=2 exercised=true"
+    }
+    $p="run_id=$id mode=directory groups=1 members=2 blake3=$fp"
+    $c='FULL_HASH_CACHE_SUMMARY algorithm=Blake3 candidates=2 legacy_hits=2 sqlite_hits=0 misses=0 bytes_to_hash=0'
+    $r=Parse-Run $id 'fast' $s $e $p $c
+    Require (($r.total_ms -eq 10000) -and ($r.skipped_exists -eq 4) -and ($r.cache_total_ms -eq 7000)) 'Synthetic Fast test failed.'
+    $bad=$false
+    try{[void](Parse-Run $id 'fast' $s ($e.Replace('exercised=true','exercised=false')) $p $c)}catch{$bad=$true}
+    Require $bad 'Unexercised fast run was accepted.'
+    $refEngine=($e -replace 'mode=fast','mode=reference' -replace 'skipped_exists=2','skipped_exists=0')
+    $ref=Parse-Run $id 'reference' $s $refEngine $p $c
+    Require ($ref.skipped_exists -eq 0) 'Synthetic Reference test failed.'
+    $st=Stats @($r,$ref) 'total_ms'
+    Require (($st.n -eq 2) -and ($st.median_s -eq 10)) 'Synthetic median test failed.'
+    Write-Host 'SELFTEST PASS'
+    exit 0
+}
+
+$here=Assert-LocalFolder (Split-Path -Parent $PSCommandPath)
+$exe=Join-Path $here 'krokiet.exe'
+$stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
+$results=Join-Path $here ("R21A-Auto-results-"+$stamp+"-"+[Guid]::NewGuid().ToString('N').Substring(0,8))
+[void](New-Item -ItemType Directory -Path $results)
+$summaryPath=Join-Path $results 'R21A-Auto-summary.json'
+$progressPath=Join-Path $results 'R21A-Auto-progress.txt'
+$state=[ordered]@{
+    status='STARTED'; started=(Get-Date).ToString('o'); ended=$null; sequence=@('reference','fast','fast','reference')
+    scan_source='W:\Incoming'; policy='Four fresh processes, identical copied saved preset and BLAKE3 cache snapshot; no NAS writes.'
+    preset_index=$null; executable_sha256=$null; earlier_pair=$null; scans=@(); statistics=$null; error=$null
+}
+function Note([string]$message){$message | Tee-Object -FilePath $progressPath -Append | Out-Host}
+function Save-Summary{$state | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $summaryPath -Encoding UTF8}
+$original=@{}
+$envKeys=@('LOCALAPPDATA','CZKAWKA_CONFIG_PATH','CZKAWKA_CACHE_PATH')
+$existing=@(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.Name -in $envKeys})
+foreach($entry in $existing){$original[$entry.Name]=$entry.Value}
+$originalLocal=$env:LOCALAPPDATA
+try{
+    Note "R21A automatic benchmark: Reference, Fast, Fast, Reference."
+    $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    Require (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'Run normally from Explorer, not as administrator.'
+    Require (Test-Path -LiteralPath $exe -PathType Leaf) 'Place both helper files in the extracted R21A build #287 directory next to krokiet.exe.'
+    Require ((@(Get-Process -Name 'krokiet' -ErrorAction SilentlyContinue)).Count -eq 0) 'Close all Krokiet windows before running the benchmark.'
+    Assert-Share
+    $state.executable_sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $config=if([string]::IsNullOrWhiteSpace($env:CZKAWKA_CONFIG_PATH)){Join-Path $env:APPDATA 'Qarmin\Krokiet\config'}else{$env:CZKAWKA_CONFIG_PATH}
+    $cache=if([string]::IsNullOrWhiteSpace($env:CZKAWKA_CACHE_PATH)){Join-Path $originalLocal 'Qarmin\Czkawka\cache'}else{$env:CZKAWKA_CACHE_PATH}
+    $config=Assert-LocalFolder $config; $cache=Assert-LocalFolder $cache
+    $general=Join-Path $config 'config_general.json'
+    $base=Read-Log $general | ConvertFrom-Json
+    $idx=[int]$base.default_preset
+    Require (($idx -ge 0) -and ($idx -le 9)) 'Saved preset is not a normal user preset.'
+    $presetName="config_preset_$idx.json"
+    $presetPath=Join-Path $config $presetName
+    $preset=Read-Log $presetPath | ConvertFrom-Json
+    $included=@($preset.included_paths)
+    $referenced=@($preset.included_paths_referenced)
+    Require (($included.Count -eq 1) -and (([string]$included[0]).Replace('/','\').TrimEnd('\') -ieq 'W:\Incoming')) 'Saved preset must include only W:\Incoming. Select and save it in Krokiet first.'
+    Require ($referenced.Count -eq 0) 'Saved preset contains referenced folders; refusing different scan settings.'
+    Require (($preset.duplicates_sub_check_method -eq 'hash') -and ($preset.duplicates_sub_available_hash_type -eq 'blake3')) 'Saved preset must use Content (BLAKE3).'
+    Require (($preset.recursive_search -eq $true) -and ($preset.use_cache -eq $true) -and ($preset.delete_outdated_cache_entries -eq $true) -and ($preset.hide_hard_links -eq $true) -and ($preset.duplicate_use_prehash -eq $true)) 'Saved preset must enable recursive search, BLAKE3 prehash, cache, hide hard links and automatic outdated-cache cleaning.'
+    $state.preset_index=$idx
+    # Read the two completed GUI results if still present. This associates the
+    # four automatic scans with the earlier pair, without hard-coding a fingerprint.
+    $oldParity=Join-Path $originalLocal 'KrokietClassic\logs\duplicate_parity.log'
+    if(Test-Path -LiteralPath $oldParity -PathType Leaf){
+        $old=Read-Log $oldParity
+        $oldFastMatches=[regex]::Matches($old,'(?m)^run_id=R21-fast-\d{8}-\d{6} mode=directory groups=(\d+) members=(\d+) blake3=([a-f0-9]{64})\s*$')
+        $oldRefMatches=[regex]::Matches($old,'(?m)^run_id=R21-reference-\d{8}-\d{6} mode=directory groups=(\d+) members=(\d+) blake3=([a-f0-9]{64})\s*$')
+        if($oldFastMatches.Count -gt 0 -and $oldRefMatches.Count -gt 0){
+            $oldFast=$oldFastMatches[$oldFastMatches.Count-1];$oldRef=$oldRefMatches[$oldRefMatches.Count-1]
+            Require (($oldFast.Groups[3].Value -ceq $oldRef.Groups[3].Value) -and ($oldFast.Groups[1].Value -eq $oldRef.Groups[1].Value) -and ($oldFast.Groups[2].Value -eq $oldRef.Groups[2].Value)) 'Earlier manual pair does not match.'
+            $state.earlier_pair=[ordered]@{groups=[int]$oldFast.Groups[1].Value; members=[int]$oldFast.Groups[2].Value; fingerprint=$oldFast.Groups[3].Value}
+        }
+    }
+    $seedConfig=Join-Path $results 'seed-config';$seedCache=Join-Path $results 'seed-cache'
+    [void](New-Item -ItemType Directory -Path $seedConfig,$seedCache)
+    Copy-PlainFile $general (Join-Path $seedConfig 'config_general.json')
+    Copy-PlainFile $presetPath (Join-Path $seedConfig $presetName)
+    $required=@('cache_duplicates_Blake3_prehash_120.bin','cache_duplicates_Blake3_120.bin')
+    $optional=@('cache_duplicates_Blake3_prehash_120.json','cache_duplicates_Blake3_120.json','cleaning_timestamps.json','duplicate_full_hash_checkpoints.sqlite3','duplicate_full_hash_checkpoints.sqlite3-wal')
+    foreach($name in $required){$source=Join-Path $cache $name;Require (Test-Path -LiteralPath $source -PathType Leaf) "Missing warm-cache seed: $name";Copy-PlainFile $source (Join-Path $seedCache $name)}
+    foreach($name in $optional){$source=Join-Path $cache $name;if(Test-Path -LiteralPath $source -PathType Leaf){Copy-PlainFile $source (Join-Path $seedCache $name)}}
+    Note "Verified share and saved preset $($idx+1). Original config and cache will remain untouched."
+    Save-Summary
+    for($i=0;$i -lt $state.sequence.Count;$i++){
+        $mode=[string]$state.sequence[$i];$n=$i+1
+        Assert-Share
+        Require ((@(Get-Process -Name 'krokiet' -ErrorAction SilentlyContinue)).Count -eq 0) 'Another Krokiet process is running; refusing concurrent scans.'
+        $id="R21-auto-$stamp-$n-$mode"
+        $run=Join-Path $results "$n-$mode";$runConfig=Join-Path $run 'config';$runCache=Join-Path $run 'cache';$runApp=Join-Path $run 'localappdata'
+        [void](New-Item -ItemType Directory -Path $run)
+        [void](New-Item -ItemType Directory -Path $runConfig,$runCache,$runApp)
+        foreach($item in Get-ChildItem -LiteralPath $seedConfig -File){Copy-PlainFile $item.FullName (Join-Path $runConfig $item.Name)}
+        foreach($item in Get-ChildItem -LiteralPath $seedCache -File){Copy-PlainFile $item.FullName (Join-Path $runCache $item.Name)}
+        foreach($item in @(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*'})){Remove-Item "Env:$($item.Name)" -ErrorAction SilentlyContinue}
+        $env:CZKAWKA_CONFIG_PATH=$runConfig;$env:CZKAWKA_CACHE_PATH=$runCache;$env:LOCALAPPDATA=$runApp
+        $env:KROKIET_V26K_DIRECT_FALLBACK_ROOT='W:\Incoming';$env:KROKIET_V26L_DIRECTORY_ID_ROOT='W:\Incoming'
+        $env:KROKIET_V26W_SINGLE_CANDIDATE_DIRECT='1';$env:KROKIET_V26O_TRAVERSAL_DIAG='1';$env:KROKIET_V26V_ID_TIMING='1'
+        $env:KROKIET_TRAVERSAL_WORKERS='4';$env:KROKIET_HARDLINK_WORKERS='2'
+        $env:KROKIET_PARITY_FINGERPRINT='1';$env:KROKIET_BENCHMARK_RUN_ID=$id;$env:KROKIET_BENCHMARK_MODE='directory';$env:KROKIET_R21_CACHE_PROFILE=$mode
+        if($mode -eq 'fast'){$env:KROKIET_V26X_SKIP_CACHE_EXISTS_ROOT='W:\Incoming'}
+        Note "Starting scan $n/4: $mode. Krokiet will start and close itself; do not click any actions."
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        $argsList=@('--tool','duplicates','--preset',[string]($idx+1),'--scan','--exit')
+        $process=Start-Process -FilePath $exe -WorkingDirectory $here -ArgumentList $argsList -PassThru
+        $stageDuringRun=Join-Path $runApp 'KrokietClassic\logs\scan_stages.log'
+        $endedSeen=$null
+        while(-not $process.WaitForExit(2000)){
+            if(Test-Path -LiteralPath $stageDuringRun -PathType Leaf){
+                $stageNow=[string](Get-Content -LiteralPath $stageDuringRun -Raw -Encoding UTF8)
+                if($stageNow -match 'SCAN_ENDED' -and $null -eq $endedSeen){$endedSeen=Get-Date}
+            }elseif($timer.Elapsed.TotalSeconds -gt 90){
+                throw 'No scan-stage log appeared within 90 seconds. Auto-start may be unsupported; close the remaining Krokiet window manually.'
+            }
+            if($null -ne $endedSeen -and ((Get-Date)-$endedSeen).TotalSeconds -gt 30){
+                throw 'Scan finished but Krokiet did not exit automatically. Close the window manually; no further scans were started.'
+            }
+            if($timer.Elapsed.TotalMinutes -gt 30){throw 'Scan exceeded 30 minutes. No further scans started; close the running Krokiet window manually.'}
+        }
+        $timer.Stop()
+        Require ($process.ExitCode -eq 0) "Krokiet exited with code $($process.ExitCode)."
+        Assert-Share
+        $logs=Join-Path $runApp 'KrokietClassic\logs'
+        $engine=Read-Log (Join-Path $runCache 'krokiet.log')
+        $stages=Read-Log (Join-Path $logs 'scan_stages.log')
+        $parity=Read-Log (Join-Path $logs 'duplicate_parity.log')
+        $checkpoint=Read-Log (Join-Path $runCache 'duplicate_checkpoint_events.log')
+        $entry=Parse-Run $id $mode $stages $engine $parity $checkpoint
+        $entry | Add-Member -NotePropertyName wall_ms -NotePropertyValue $timer.ElapsedMilliseconds
+        $state.scans+= $entry
+        Save-Summary
+        if($null -ne $state.earlier_pair){Require (($entry.fingerprint -ceq $state.earlier_pair.fingerprint) -and ($entry.groups -eq $state.earlier_pair.groups) -and ($entry.members -eq $state.earlier_pair.members)) 'Duplicate membership differs from the earlier manual pair: dataset or settings changed.'}
+        if($state.scans.Count -gt 1){
+            $first=$state.scans[0]
+            Require (($entry.fingerprint -ceq $first.fingerprint) -and ($entry.groups -eq $first.groups) -and ($entry.members -eq $first.members)) 'Duplicate membership mismatch. No further scans started.'
+            for($j=0;$j -lt $first.cache_records.Count;$j++){Require ($entry.cache_records[$j].entries_before -eq $first.cache_records[$j].entries_before) 'Cache seed entry counts changed between scans.'}
+        }
+        Note "Scan $n complete: $([Math]::Round($entry.total_ms/1000.0,3))s; skipped=$($entry.skipped_exists); groups=$($entry.groups); members=$($entry.members); parity passed."
+    }
+    $fast=@($state.scans | Where-Object {$_.mode -eq 'fast'});$reference=@($state.scans | Where-Object {$_.mode -eq 'reference'})
+    Require (($fast.Count -eq 2) -and ($reference.Count -eq 2)) 'Incomplete four-scan sequence.'
+    $state.statistics=[ordered]@{fast_total=(Stats $fast 'total_ms');reference_total=(Stats $reference 'total_ms');fast_cache=(Stats $fast 'cache_total_ms');reference_cache=(Stats $reference 'cache_total_ms')}
+    $state.status='PASS_FOUR_RUNS_PARITY'
+    Note 'All four scans completed with matching fingerprints. Upload R21A-Auto-summary.json only.'
+}catch{
+    $state.status='STOPPED_OR_NOT_VERIFIED'
+    $state.error=$_.Exception.Message
+    Note ("STOPPED: "+$state.error)
+}finally{
+    $state.ended=(Get-Date).ToString('o')
+    Save-Summary
+    foreach($item in @(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.Name -in $envKeys})){Remove-Item "Env:$($item.Name)" -ErrorAction SilentlyContinue}
+    foreach($key in $original.Keys){Set-Item "Env:$key" $original[$key]}
+    Note "Report: $summaryPath"
+}
+if($state.status -ne 'PASS_FOUR_RUNS_PARITY'){exit 1}
+exit 0
