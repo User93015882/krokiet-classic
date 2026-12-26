@@ -62,6 +62,61 @@ function Equal-Case($a,$b){
         for($i=0;$i -lt 2;$i++){Require ($a.cache_profiles[$i].entries_before -eq $b.cache_profiles[$i].entries_before) 'Reference/Fast seed mismatch.'}
     }
 }
+# Start the process directly with .NET, retaining the actual process handle.
+# Start-Process -PassThru on Windows PowerShell 5.1 can return an object with
+# no ExitCode for a very short console process, despite successful completion.
+# Do not accept a missing or nonzero code as a successful scan.
+function Invoke-CapturedProcess([string]$file,[string]$arguments,[string]$directory,[string]$stdout,[string]$stderr,[int]$timeout){
+    $info=[Diagnostics.ProcessStartInfo]::new()
+    $info.FileName=$file;$info.Arguments=$arguments;$info.WorkingDirectory=$directory
+    $info.UseShellExecute=$false;$info.CreateNoWindow=$true
+    $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+    $utf8=[Text.UTF8Encoding]::new($false)
+    $info.StandardOutputEncoding=$utf8;$info.StandardErrorEncoding=$utf8
+    $p=[Diagnostics.Process]::new();$p.StartInfo=$info
+    $started=$false
+    try{
+        Require ($p.Start()) 'Could not start fixture process.'
+        $started=$true;$script:running=$p
+        [void]$p.Handle
+        # Drain both streams concurrently; neither pipe can block the child.
+        $outTask=$p.StandardOutput.ReadToEndAsync()
+        $errTask=$p.StandardError.ReadToEndAsync()
+        $timedOut=-not $p.WaitForExit($timeout)
+        if($timedOut -and -not $p.HasExited){
+            try{$p.Kill()}catch{if(-not $p.HasExited){throw}}
+            Require ($p.WaitForExit(10000)) 'Timed-out fixture process did not stop.'
+        }
+        Require $p.HasExited 'Fixture process is still running.'
+        $p.WaitForExit()
+        $code=$p.ExitCode
+        Require ($null -ne $code -and $code -is [int]) 'Fixture process did not provide an integer exit status.'
+        Require ($outTask.Wait(10000) -and $errTask.Wait(10000)) 'Process output was not fully captured.'
+        [IO.File]::WriteAllText($stdout,$outTask.Result,$utf8)
+        [IO.File]::WriteAllText($stderr,$errTask.Result,$utf8)
+        if($timedOut){throw 'Fixture scan timed out; suite stopped.'}
+        return $code
+    }finally{
+        if($started -and -not $p.HasExited){
+            try{$p.Kill();Require ($p.WaitForExit(10000)) 'Fixture process did not stop.'}catch{if(-not $p.HasExited){$script:unsafeRunning=$true}}
+        }
+        if(-not $started -or $p.HasExited){
+            $p.Dispose();$script:running=$null
+        }else{$script:unsafeRunning=$true}
+    }
+}
+function Read-DiagnosticTail([string]$path,[int]$lines){
+    try{
+        if(-not (Test-Path -LiteralPath $path -PathType Leaf)){return '[not present]'}
+        $item=Get-Item -LiteralPath $path -Force
+        if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){return '[reparse point refused]'}
+        foreach($line in @(Get-Content -LiteralPath $path -Encoding UTF8 -Tail $lines)){
+            $t=[string]$line
+            if($t.Length -gt 900){$t=$t.Substring(0,900)+' [truncated]'}
+            $t
+        }
+    }catch{return ('[diagnostic read failed: '+$_.Exception.Message+']')}
+}
 if($SelfTest){
     $nl=[Environment]::NewLine;$fp='a'*64
     $stdout="R22_PASS case=warm mode=fast groups=4 members=9 fingerprint=$fp critical_error=false"+$nl+'test result: ok. 1 passed; 0 failed; 3 filtered out'
@@ -82,7 +137,35 @@ if($SelfTest){
     Require $bad 'Modified test accepted without new hashes.'
     $n=Parse-Case 'unavailable' 'reference' ('R22_PASS case=unavailable mode=reference groups=0 members=0 fingerprint=none critical_error=true'+$nl+'test result: ok. 1 passed; 0 failed;') '' ''
     Require $n.critical_error 'Unavailable self-test failed.'
-    Write-Host 'R22 SELFTEST PASS'
+    # Regression for the real seed: Rust puts the test name before R22_PASS.
+    $seedOut="test tools::duplicate::core::v26al_r22_cache_safety_tests::v26al_r22_run_owned_fixture_case ... R22_PASS case=seed mode=reference groups=5 members=11 fingerprint=$fp critical_error=false"+$nl+'ok'+$nl+'test result: ok. 1 passed; 0 failed; 267 filtered out'
+    $seedHash='FULL_HASH_CACHE_SUMMARY algorithm=Blake3 candidates=12 legacy_hits=0 sqlite_hits=0 misses=12 bytes_to_hash=6291456'
+    $seed=Parse-Case 'seed' 'reference' $seedOut $engine $seedHash
+    Require ($seed.groups -eq 5 -and $seed.members -eq 11 -and $seed.new_hashes -eq 12) 'Seed regression failed.'
+    # Exercise real short-lived Windows processes, including a non-zero exit
+    # and both output pipes. No Krokiet executable or NAS is used in self-test.
+    $script:running=$null;$script:unsafeRunning=$false
+    $temp=Join-Path ([IO.Path]::GetTempPath()) ('Krokiet_R22_ProcessTest_'+[Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $temp)
+    try{
+        $o=Join-Path $temp 'stdout.txt';$e=Join-Path $temp 'stderr.txt'
+        for($i=0;$i -lt 3;$i++){
+            $code=Invoke-CapturedProcess $env:ComSpec '/d /c "echo R22_STDOUT&echo R22_STDERR 1>&2&exit /b 0"' $temp $o $e 10000
+            Require ($code -eq 0 -and (Read-Log $o) -match 'R22_STDOUT' -and (Read-Log $e) -match 'R22_STDERR') 'Fast process regression failed.'
+        }
+        $code=Invoke-CapturedProcess $env:ComSpec '/d /c "echo R22_FAILURE&exit /b 7"' $temp $o $e 10000
+        Require ($code -eq 7 -and (Read-Log $o) -match 'R22_FAILURE') 'Nonzero-exit regression failed.'
+        Require ((@(Read-DiagnosticTail $o 8) -join ' ') -match 'R22_FAILURE') 'Diagnostic-tail regression failed.'
+    }finally{
+        if(-not $script:unsafeRunning){
+            foreach($name in @('stdout.txt','stderr.txt')){
+                $p=Join-Path $temp $name
+                if(Test-Path -LiteralPath $p -PathType Leaf){Remove-Item -LiteralPath $p}
+            }
+            [IO.Directory]::Delete($temp,$false)
+        }
+    }
+    Write-Host 'R22 V2 SELFTEST PASS'
     exit 0
 }
 function Assert-Dir([string]$path){
@@ -120,8 +203,8 @@ $root=Join-Path 'W:\Incoming' "Krokiet_R22_Test_$nonce"
 $offline=$root+'_offline'
 $outside=Join-Path 'W:\' "Incoming_R22_Test_$nonce"
 $marker='.krokiet-r22-owned'
-$createdIn=$false;$createdOut=$false;$running=$null;$unsafeRunning=$false;$seedCache=$null
-$state=[ordered]@{status='STARTED';runner='R22-auto-v1';started=(Get-Date).ToString('o');ended=$null;mapping='NOT_VERIFIED';fixture='NOT_CREATED';test_binary_sha256=$null;scans=@();cases=@();cleanup='NOT_NEEDED';error=$null;network_test='Owned folder unavailable/restored; actual NAS or W: disconnection not performed';cache_policy='Fresh seed; identical legacy BLAKE3 prehash/full-hash caches; production caches untouched; fresh SQLite per scan'}
+$createdIn=$false;$createdOut=$false;$running=$null;$unsafeRunning=$false;$seedCache=$null;$activeCaseDir=$null
+$state=[ordered]@{status='STARTED';runner='R22-auto-v2';started=(Get-Date).ToString('o');ended=$null;mapping='NOT_VERIFIED';fixture='NOT_CREATED';test_binary_sha256=$null;scans=@();cases=@();cleanup='NOT_NEEDED';error=$null;active_case=$null;failure_details=$null;network_test='Owned folder unavailable/restored; actual NAS or W: disconnection not performed';cache_policy='Fresh seed; identical legacy BLAKE3 prehash/full-hash caches; production caches untouched; fresh SQLite per scan'}
 function Note([string]$message){$message | Tee-Object -FilePath $progress -Append | Out-Host}
 function Save-Summary{$state | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $report -Encoding UTF8}
 $baseTime=[DateTime]::UtcNow.AddMinutes(-10)
@@ -183,6 +266,9 @@ function Copy-Seed([string]$destination){
     }
 }
 function Run-Case([string]$case,[string]$mode){
+    $script:activeCaseDir=$null
+    $state.active_case=[ordered]@{case=$case;mode=$mode;exit_code=$null}
+    Save-Summary
     if($case -eq 'unavailable'){
         Require (-not (Test-Path -LiteralPath $root)) 'Unavailable root still exists.'
         Assert-Manifest $offline $inManifest
@@ -191,6 +277,7 @@ function Run-Case([string]$case,[string]$mode){
     $caseDir=Join-Path $results "$case-$mode"
     $cache=Join-Path $caseDir 'cache';$config=Join-Path $caseDir 'config';$app=Join-Path $caseDir 'localappdata'
     [void](New-Item -ItemType Directory -Path $caseDir)
+    $script:activeCaseDir=$caseDir
     [void](New-Item -ItemType Directory -Path $cache,$config,$app)
     if($case -ne 'seed'){Copy-Seed $cache}
     $env:CZKAWKA_CACHE_PATH=$cache;$env:CZKAWKA_CONFIG_PATH=$config;$env:LOCALAPPDATA=$app
@@ -205,14 +292,10 @@ function Run-Case([string]$case,[string]$mode){
     $stdout=Join-Path $caseDir 'stdout.txt';$stderr=Join-Path $caseDir 'stderr.txt'
     Note "Running $case / $mode"
     $timer=[Diagnostics.Stopwatch]::StartNew()
-    $script:running=Start-Process -FilePath $binary -ArgumentList @('v26al_r22_run_owned_fixture_case','--nocapture','--test-threads=1') -WorkingDirectory $here -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru
-    if(-not $script:running.WaitForExit(180000)){
-        try{$script:running.Kill();Require ($script:running.WaitForExit(10000)) 'Fixture process did not stop.'}catch{$script:unsafeRunning=$true}
-        throw 'Fixture scan exceeded 180 seconds; suite stopped.'
-    }
+    $code=Invoke-CapturedProcess $binary 'v26al_r22_run_owned_fixture_case --nocapture --test-threads=1' $here $stdout $stderr 180000
     $timer.Stop()
-    $code=$script:running.ExitCode;$script:running=$null
-    Require ($code -eq 0) "R22 engine test failed ($case/$mode, exit $code); see stdout/stderr."
+    $state.active_case.exit_code=$code
+    Require ($code -eq 0) "R22 engine test failed ($case/$mode, exit $code); see failure_details in the summary."
     $engine=Read-Log (Join-Path $cache 'r22-engine.log')
     $checkpoint=''
     if($case -ne 'unavailable'){$checkpoint=Read-Log (Join-Path $cache 'duplicate_checkpoint_events.log')}
@@ -226,7 +309,9 @@ function Run-Case([string]$case,[string]$mode){
     }else{Assert-Manifest $root $inManifest}
     Assert-Manifest $outside $outManifest
     $entry | Add-Member -NotePropertyName wall_ms -NotePropertyValue $timer.ElapsedMilliseconds
+    $entry | Add-Member -NotePropertyName exit_code -NotePropertyValue $code
     $state.scans+= $entry
+    $state.active_case=$null;$script:activeCaseDir=$null
     Save-Summary
     Note "PASS $case / $mode groups=$($entry.groups) members=$($entry.members)"
     if($case -eq 'seed'){$script:seedCache=$cache}
@@ -250,7 +335,7 @@ function Cleanup-Owned([string]$dir,$manifest){
 $original=@{};$envKeys=@('CZKAWKA_CACHE_PATH','CZKAWKA_CONFIG_PATH','LOCALAPPDATA','DISABLE_FILE_LOGGING')
 foreach($e in @(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.Name -in $envKeys})){$original[$e.Name]=$e.Value}
 try{
-    Note 'R22 automated cache safety suite: 1 seed plus 8 Reference/Fast pairs.'
+    Note 'R22 automated cache safety suite v2: 1 seed plus 8 Reference/Fast pairs.'
     $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     Require (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'Run normally, not as administrator.'
     Require ((@(Get-Process -Name 'krokiet','r22-czkawka-core-tests' -ErrorAction SilentlyContinue)).Count -eq 0) 'Close Krokiet and any existing R22 test process.'
@@ -309,6 +394,17 @@ try{
 }catch{
     $state.status='STOPPED_OR_NOT_VERIFIED';$state.error=$_.Exception.Message
     Note ("STOPPED: "+$state.error)
+    # Only logs from the isolated current fixture case; bounded and text-only.
+    if($null -ne $activeCaseDir){
+        $logDir=Join-Path $activeCaseDir 'cache'
+        $state.failure_details=[ordered]@{
+            case=$state.active_case.case;mode=$state.active_case.mode;exit_code=$state.active_case.exit_code
+            stdout_tail=@(Read-DiagnosticTail (Join-Path $activeCaseDir 'stdout.txt') 25)
+            stderr_tail=@(Read-DiagnosticTail (Join-Path $activeCaseDir 'stderr.txt') 25)
+            engine_tail=@(Read-DiagnosticTail (Join-Path $logDir 'r22-engine.log') 35)
+            checkpoint_tail=@(Read-DiagnosticTail (Join-Path $logDir 'duplicate_checkpoint_events.log') 20)
+        }
+    }
 }finally{
     if($null -ne $running -and -not $running.HasExited){
         try{$running.Kill();Require ($running.WaitForExit(10000)) 'Fixture process still running'}catch{$unsafeRunning=$true}

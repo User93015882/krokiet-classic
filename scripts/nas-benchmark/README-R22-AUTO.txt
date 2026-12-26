@@ -1,9 +1,14 @@
-Krokiet Classic R22 - one-click Synology cache safety suite
+Krokiet Classic R22 - one-click Synology cache safety suite v2
 ==========================================================
 
 R22 retains the R21A scanner and its opt-in experimental cache
 maintenance policies. It adds a dedicated Windows core test executable
 with an independently specified exact file-group oracle.
+
+Version 2 fixes a false stop for short-lived Windows test processes.
+It preserves build #288 and the exact same tests, uses a retained .NET
+process handle and captures both output streams. Failed summaries embed
+bounded diagnostic log tails. No new executable is required.
 
 HOW TO RUN
 1. Keep the known-good R21A build separately. Extract the complete R22
@@ -15,8 +20,8 @@ HOW TO RUN
 4. Leave it running. It performs one seed scan and eight pairs of
    independent Reference / Fast engine scans (17 scans total).
 5. Upload the new R22-Auto-results-...\R22-Auto-summary.json.
-   If stopped, upload that summary first; it identifies the failed case.
-   The individual case stdout/stderr and engine logs are retained locally.
+   If stopped, the same summary includes the failed case, exit code and
+   diagnostic log tails. Individual full logs are retained locally.
 
 The tests create only two uniquely named, flat disposable NAS folders:
 one under W:\Incoming, and one as a sibling of Incoming on W:.

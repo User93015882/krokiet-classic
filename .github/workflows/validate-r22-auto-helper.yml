@@ -1,0 +1,22 @@
+name: R22 v2 runner validation
+on:
+  push:
+    branches: ["tools/r22-auto-safety-v2"]
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse and run R22 regression tests on Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $file='scripts/nas-benchmark/R22-AutoSafety.ps1'
+          $tokens=$null
+          $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file),[ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw 'PowerShell parser failed' }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R22 runner self-test failed' }
