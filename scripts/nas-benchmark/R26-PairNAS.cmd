@@ -1,0 +1,8 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0R26-Launch.ps1" -Policy pair
+set "KROKIET_CODE=%ERRORLEVEL%"
+echo Exit code: %KROKIET_CODE%
+pause
+exit /b %KROKIET_CODE%
