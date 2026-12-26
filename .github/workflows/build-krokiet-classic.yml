@@ -13,6 +13,7 @@ on:
       - 'apply_classic_gui.py'
       - 'apply-v26*.py'
       - 'apply-v26*.txt'
+      - 'r23-production-cache.rs'
       - 'v26i-source-update-review.txt'
       - 'backend-*.patch'
       - 'scripts/**'
@@ -649,6 +650,32 @@ jobs:
           python .\apply-v26al-r22-cache-safety.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply R23 verified production cache policy
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r23-production-cache.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test R23 scheduler and Windows scope boundaries
+        shell: pwsh
+        working-directory: czkawka
+        run: |
+          cargo test -p czkawka_core r23_ --lib -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Validate R23 one-click automation with PowerShell 5.1
+        shell: powershell
+        run: |
+          foreach ($file in @('R23-AutoSafety.ps1','R23-AutoPerformance.ps1','R23-AutoTest.ps1','R23-Launch.ps1')) {
+            $path=Join-Path 'scripts/nas-benchmark' $file
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "R23 parser failed: $file" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R23-AutoTest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R23 combined self-test failed' }
+
       - name: Compile R22 Rust fixture oracle and validate it
         shell: pwsh
         working-directory: czkawka
@@ -711,6 +738,8 @@ jobs:
           $listed = @(& $binary.FullName --list)
           if ($LASTEXITCODE -ne 0 -or -not ($listed -match 'v26al_r22_run_owned_fixture_case: test')) { throw 'Packaged core test binary lacks R22 fixture test' }
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r22-czkawka-core-tests.exe' -Force
+          if (-not ($listed -match 'r23_schedule_is_fail_closed: test') -or -not ($listed -match 'r23_scope_is_component_safe: test')) { throw 'Packaged core test binary lacks R23 policy tests' }
+          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r23-czkawka-core-tests.exe' -Force
 
       - name: Package three explicit NAS benchmark launchers
         shell: pwsh
@@ -718,7 +747,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd", "R21-CacheProfile.ps1", "R21-Reference.cmd", "R21-Fast.cmd", "R21A-AutoBenchmark.ps1", "R21A-AutoBenchmark.cmd", "README-R21A-AUTO.txt", "R22-AutoSafety.ps1", "R22-AutoSafety.cmd", "README-R22-AUTO.txt")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd", "R21-CacheProfile.ps1", "R21-Reference.cmd", "R21-Fast.cmd", "R21A-AutoBenchmark.ps1", "R21A-AutoBenchmark.cmd", "README-R21A-AUTO.txt", "R22-AutoSafety.ps1", "R22-AutoSafety.cmd", "README-R22-AUTO.txt", "R23-AutoSafety.ps1", "R23-AutoPerformance.ps1", "R23-AutoTest.ps1", "R23-AutoTest.cmd", "R23-Launch.ps1", "R23-FastNAS.cmd", "R23-FullCleanup.cmd", "R23-Baseline.cmd", "README-R23-AUTO.txt")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -761,7 +790,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Run **R22-AutoSafety.cmd** normally (not elevated) for the one-click isolated Synology cache safety suite; upload its R22-Auto-summary.json.
+          - Run **R23-AutoTest.cmd** normally (not elevated) for 25 isolated safety scans, an automatic full-dataset warm-up, and four measured scans; upload R23-Auto-summary.json.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
@@ -773,4 +802,5 @@ jobs:
           name: krokiet-classic-windows
           path: krokiet-classic-release.zip
           if-no-files-found: error
+
 
