@@ -28,7 +28,7 @@ try{
         $env:KROKIET_V26W_SINGLE_CANDIDATE_DIRECT='1'
         $env:KROKIET_TRAVERSAL_WORKERS='4';$env:KROKIET_HARDLINK_WORKERS='2'
         Write-Host "R23 $Policy requested. The engine independently verifies the actual scan scope and maintenance state."
-    }else{Write-Host 'R23 standard baseline policy (no Fast cache skip).'}
+    }else{$env:KROKIET_R23_CACHE_POLICY='baseline';Write-Host 'R23 standard baseline override (no Fast cache skip).'}
     $p=Start-Process -FilePath $exe -WorkingDirectory $here -PassThru -Wait
     exit $p.ExitCode
 }catch{Write-Host ("R23 launch error: "+$_.Exception.Message);exit 1}
