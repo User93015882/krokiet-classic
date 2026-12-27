@@ -47,10 +47,23 @@ function R30-ShadowSelfTest{
     foreach($scope in @('scope','invalid','conflict')){
         Require ((Read-R30Shadow "NAS_DIAG_R30 plan scope=$scope (shadow_only; no_paths)" $scope).scope -eq $scope) 'R30 refusal parser failed.'
     }
-    foreach($bad in @($plan,$ok.Replace('dirs=2','dirs=3'),$ok.Replace('native_entries=8','native_entries=9'),$ok.Replace('queries=1 matched=1','queries=2 matched=1'),$ok+"`n"+$id)){
+    # Each invalid fixture must be a single string. An unparenthesized +
+    # expression at the end of a comma-built array can concatenate the array
+    # itself, inadvertently inserting the original valid evidence as a case.
+    $invalidCases=@(
+        [pscustomobject]@{name='missing summaries';evidence=$plan}
+        [pscustomobject]@{name='wrong directory count';evidence=$ok.Replace('dirs=2','dirs=3')}
+        [pscustomobject]@{name='wrong raw entry count';evidence=$ok.Replace('native_entries=8','native_entries=9')}
+        [pscustomobject]@{name='wrong identity count';evidence=$ok.Replace('queries=1 matched=1','queries=2 matched=1')}
+        [pscustomobject]@{name='duplicate identity summary';evidence=($ok+"`n"+$id)}
+    )
+    Require ($invalidCases.Count -eq 5) 'R30 negative fixture count differs.'
+    foreach($fixture in $invalidCases){
+        Require ($fixture.evidence -is [string] -and $fixture.evidence -cne $ok) "R30 negative fixture is malformed: $($fixture.name)"
         $refused=$false
-        try{[void](Read-R30Shadow $bad 'verified')}catch{$refused=$true}
-        Require $refused 'R30 invalid evidence accepted.'
+        try{[void](Read-R30Shadow $fixture.evidence 'verified')}catch{$refused=$true}
+        Require $refused "R30 invalid evidence accepted: $($fixture.name)"
     }
+    Write-Host 'R30 shadow parser self-test passed (5 named negative fixtures).'
     [void](Read-R30Shadow '' 'absent')
 }

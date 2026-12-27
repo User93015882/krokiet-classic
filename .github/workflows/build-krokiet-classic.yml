@@ -53,6 +53,19 @@ jobs:
           }
           Write-Host 'R15 PowerShell syntax passed'
 
+      - name: Validate R30 one-click regression and traversal runners
+        shell: powershell
+        run: |
+          foreach ($file in @('R30-ShadowProfile.ps1','R30-AutoSafety.ps1','R30-AutoPerformance.ps1','R30-AutoTest.ps1')) {
+            $path=Join-Path 'scripts/nas-benchmark' $file
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "R30 parser failed: $file" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R30-AutoTest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R30 combined self-test failed' }
+
       - name: Clone upstream Czkawka (pinned 12.0.2)
         shell: pwsh
         run: |
@@ -708,19 +721,6 @@ jobs:
         run: |
           cargo test -p czkawka_core r30_shadow_tests --lib -- --nocapture
           if ($LASTEXITCODE -ne 0) { exit 1 }
-
-      - name: Validate R30 one-click regression and traversal runners
-        shell: powershell
-        run: |
-          foreach ($file in @('R30-ShadowProfile.ps1','R30-AutoSafety.ps1','R30-AutoPerformance.ps1','R30-AutoTest.ps1')) {
-            $path=Join-Path 'scripts/nas-benchmark' $file
-            $tokens=$null
-            $errors=$null
-            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
-            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "R30 parser failed: $file" }
-          }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R30-AutoTest.ps1 -SelfTest
-          if ($LASTEXITCODE -ne 0) { throw 'R30 combined self-test failed' }
 
       - name: Test R29 metadata matching and unchanged native identity
         shell: pwsh
