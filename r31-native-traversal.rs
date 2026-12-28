@@ -2,6 +2,7 @@
 // returning any traversal entry; the established hardlink stage stays independent.
 #[cfg(windows)]
 pub(crate) mod r31 {
+    use std::collections::HashMap;
     use std::ffi::{OsStr,OsString};
     use std::path::{Component,Path,PathBuf};
     use std::sync::{Arc,Mutex};
@@ -33,6 +34,12 @@ pub(crate) mod r31 {
         if snapshot.volume==0 || snapshot.parent_id==0 || order.len()!=snapshot.entries.len() {return None;}
         let mut entries=snapshot.entries;
         let mut selected=Vec::with_capacity(order.len());
+        // Windows directory enumeration can expose stale metadata for another
+        // name of a hardlinked file. Never accept a listing that disagrees
+        // about the size/type/normalized timestamp of the same native ID.
+        // This map is strictly local validation; IDs never reach traversal
+        // results, caches or the independent hardlink lookup.
+        let mut aliases=HashMap::with_capacity(order.len());
         for name in order {
             let mut components=Path::new(&name).components();
             if !matches!(components.next(),Some(Component::Normal(n)) if n==name.as_os_str())
@@ -43,7 +50,12 @@ pub(crate) mod r31 {
             if item.id==0 || item.attrs & (0x400|0x40|0x1000|0x40000|0x400000)!=0
                 || item.size>i64::MAX as u64 {return None;}
             let modified=item.modified()?;
-            selected.push(Entry{name,is_dir:item.is_dir(),size:item.size,modified});
+            let is_dir=item.is_dir();
+            let metadata=(is_dir,item.size,modified);
+            if let Some(previous)=aliases.insert(item.id,metadata) {
+                if is_dir || previous!=metadata {return None;}
+            }
+            selected.push(Entry{name,is_dir,size:item.size,modified});
         }
         if !entries.is_empty() {return None;}
         Some(selected)
@@ -128,6 +140,19 @@ pub(crate) mod r31 {
                 let (s,o)=test_snapshot(name,e);assert!(validated(s,o).is_none());
             }
             let (s,mut o)=test_snapshot("file.txt",e);o.push(o[0].clone());assert!(validated(s,o).is_none());
+            // A shared identity with matching metadata is ordinary, but a
+            // stale directory entry must never reach native traversal.
+            let alias=OsString::from("alias.txt");
+            let (mut s,mut o)=test_snapshot("file.txt",e);
+            s.entries.insert(alias.clone(),e);o.push(alias.clone());
+            assert_eq!(validated(s,o).unwrap().len(),2);
+            for stale in [r30::NativeEntry{size:17,..e},
+                r30::NativeEntry{ticks:e.ticks+10000000,..e},
+                r30::NativeEntry{attrs:0x10,..e}] {
+                let (mut s,mut o)=test_snapshot("file.txt",e);
+                s.entries.insert(alias.clone(),stale);o.push(alias.clone());
+                assert!(validated(s,o).is_none());
+            }
         }
         #[test]
         fn r31_actual_native_and_standard_listing() {
@@ -148,18 +173,49 @@ pub(crate) mod r31 {
             let (_,ids)=v26l_directory_ids::enumerate(root).unwrap();
             assert_eq!(ids[OsStr::new("one")],ids[OsStr::new("hardlink")]);
             assert_ne!(ids[OsStr::new("one")],ids[OsStr::new("copy")]);
-            // Re-query after a mutation; no traversal snapshots survive even
-            // within this Plan. Both hardlink names should reflect the new size.
-            std::fs::write(root.join("one"),b"updated file data").unwrap();
+            // Ordinary file mutation and directory membership mutation must
+            // always appear in a fresh native listing (no retained snapshots).
+            std::fs::write(root.join("copy"),b"updated file data").unwrap();
+            let next=plan.query(root).unwrap();
+            assert_eq!(next.iter().find(|e|e.name.as_os_str()==OsStr::new("copy")).unwrap().size,17);
+            plan.finish_native(next.len(),3,3,1,0);
             std::fs::remove_file(root.join("copy")).unwrap();
             std::fs::write(root.join("new"),b"new data").unwrap();
             let next=plan.query(root).unwrap();
-            assert_eq!(next.iter().find(|e|e.name.as_os_str()==OsStr::new("one")).unwrap().size,17);
-            assert_eq!(next.iter().find(|e|e.name.as_os_str()==OsStr::new("hardlink")).unwrap().size,17);
             assert!(!next.iter().any(|e|e.name.as_os_str()==OsStr::new("copy")));
-            assert!(next.iter().any(|e|e.name.as_os_str()==OsStr::new("new")));
+            assert_eq!(next.iter().find(|e|e.name.as_os_str()==OsStr::new("new")).unwrap().size,8);
             plan.finish_native(next.len(),3,3,1,0);
-            let s=plan.state.lock().unwrap();assert_eq!(s.native_queries,2);assert_eq!(s.native_dirs,2);assert_eq!(s.native_entries,8);
+
+            // A hardlink mutation is different: Windows may leave one name's
+            // directory-entry size stale until that name is opened. Test the
+            // native query BEFORE opening either file handle, so the test
+            // really exercises that stale-metadata case if it occurs.
+            std::fs::write(root.join("one"),b"updated file data").unwrap();
+            let after=plan.query(root);
+            let actual_one=std::fs::File::open(root.join("one")).unwrap().metadata().unwrap().len();
+            let actual_alias=std::fs::File::open(root.join("hardlink")).unwrap().metadata().unwrap().len();
+            assert_eq!((actual_one,actual_alias),(17,17));
+            match after {
+                Some(entries)=>{
+                    // Both aliases must be fresh if the native listing was accepted.
+                    assert_eq!(entries.iter().find(|e|e.name.as_os_str()==OsStr::new("one")).unwrap().size,actual_one);
+                    assert_eq!(entries.iter().find(|e|e.name.as_os_str()==OsStr::new("hardlink")).unwrap().size,actual_alias);
+                    plan.finish_native(entries.len(),3,3,1,0);
+                    let s=plan.state.lock().unwrap();
+                    assert_eq!((s.native_queries,s.native_dirs,s.native_entries,s.unsupported),(4,4,16,0));
+                    println!("R31_HARDLINK_MUTATION_FRESH");
+                }
+                None=>{
+                    // An inconsistent listing is rejected, not silently
+                    // accepted with the stale size. The normal path continues.
+                    plan.finish_standard(std::fs::read_dir(root).unwrap().count());
+                    assert!(plan.query(&root.join("directory")).is_none());
+                    plan.finish_standard(0);
+                    let s=plan.state.lock().unwrap();
+                    assert_eq!((s.native_queries,s.native_dirs,s.native_entries,s.unsupported,s.query_errors,s.blocked,s.standard_dirs),(4,3,12,1,0,1,2));
+                    println!("R31_HARDLINK_MUTATION_FALLBACK");
+                }
+            }
         }
         #[test]
         fn r31_error_and_descendant_fallback() {

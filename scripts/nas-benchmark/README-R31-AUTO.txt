@@ -23,8 +23,11 @@ depending on the NAS, cache size and network conditions.
 The R31 candidate is enabled only for explicit, verified scoped scans.
 It uses ordered native directory enumeration for size and timestamp
 metadata. It retains the independent hardlink lookup. Any native query
-failure or unsupported metadata causes the directory and its descendants
+failure, unsupported metadata, or inconsistent size/timestamp/type for
+same-directory hardlink aliases causes the directory and its descendants
 to use the original traversal. The normal default remains unchanged.
+Directory listings cannot guarantee fresh metadata across all hardlink names;
+live fingerprint parity and stable dataset requirements still apply.
 
 Every measured scan must match the complete duplicate membership fingerprint
 and cached hash accounting. Six native/control pairs alternate execution
