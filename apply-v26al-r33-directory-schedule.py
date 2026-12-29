@@ -14,8 +14,8 @@ def edit(rel,old,new,n=1):
 mod='czkawka_core/src/tools/duplicate/mod.rs';core='czkawka_core/src/tools/duplicate/core.rs'
 edit(mod,'    r32_probe: Option<std::sync::Arc<r32::Probe>>,','    r32_probe: Option<std::sync::Arc<r32::Probe>>,\n    r33_ready: Option<r33::Ready>,')
 edit(mod,'    r26_direct_ns: u64,','    r26_direct_ns: u64,\n    r33_directory_uses: u64,\n    r33_singleton_uses: u64,')
-edit(mod,'''            let from_directory = if !v26w_direct && v26l_root.as_ref().is_some_and(|root| f.path.starts_with(root)) {
-                f.path.parent().and_then(|parent| {''','''            let from_directory = if !v26w_direct && v26l_root.as_ref().is_some_and(|root| f.path.starts_with(root)) {
+edit(mod,'''            let from_directory = if !v26w_direct && v26l_root.as_ref().is_some_and(|root| v26aj_scope_matches(&f.path, root)) {
+                f.path.parent().and_then(|parent| {''','''            let from_directory = if !v26w_direct && v26l_root.as_ref().is_some_and(|root| v26aj_scope_matches(&f.path, root)) {
                 if let Some(result)=shared_directory_cache.r33_ready.as_ref().and_then(|r|r.directory_identity(&f.path)) {
                     probe.r33_directory_uses+=1;
                     result

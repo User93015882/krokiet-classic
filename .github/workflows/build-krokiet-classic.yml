@@ -1056,6 +1056,18 @@ jobs:
         shell: pwsh
         run: ./scripts/verify-release.ps1
 
+      - name: Upload R33 source diagnostics on build failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: krokiet-r33-source-diagnostics
+          path: |
+            czkawka/czkawka_core/src/tools/duplicate/mod.rs
+            czkawka/czkawka_core/src/tools/duplicate/core.rs
+            czkawka/czkawka_core/src/common/dir_traversal.rs
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload security evidence
         if: always()
         uses: actions/upload-artifact@v4

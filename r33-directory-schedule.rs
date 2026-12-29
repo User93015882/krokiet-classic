@@ -8,7 +8,7 @@ pub(crate) mod r33 {
     use std::sync::atomic::{AtomicBool,Ordering};
     use std::time::Instant;
     use rayon::prelude::*;
-    use super::{FileEntry,v26l_directory_ids,v26i_windows_file_identity};
+    use super::{FileEntry,v26l_directory_ids,v26i_windows_file_identity,v26aj_scope_matches};
 
     type Identity=(u32,u64);
     type DirectoryResult=Result<(u32,HashMap<OsString,u64>),()>;
@@ -50,7 +50,7 @@ pub(crate) mod r33 {
             for (_,files) in groups.iter().filter(|(_,files)|files.len()>1) {
                 for file in files {
                     let parent=file.path.parent()?;
-                    if !file.path.starts_with(root)||!parent.starts_with(root)||file.path.file_name().is_none()
+                    if !v26aj_scope_matches(&file.path,root)||!v26aj_scope_matches(parent,root)||file.path.file_name().is_none()
                         ||file.path.components().any(|c| matches!(c,std::path::Component::ParentDir))
                         ||seen.len()>=MAX_CANDIDATES||!seen.insert(file.path.clone()){return None;}
                     parents.entry(parent.to_path_buf()).or_default().push(file.path.clone());
@@ -171,6 +171,12 @@ pub(crate) mod r33 {
             assert!(Plan::build(&bad,root).is_none());
             let escaped=vec![(4,vec![entry(root.join("a/one"),4),entry(root.join("a/../../outside"),4)])];
             assert!(Plan::build(&escaped,root).is_none());
+            // The established Windows scope matcher accepts case variants.
+            // Keep the original candidate paths (no canonicalization or rewrite).
+            let case_root=Path::new(r"w:\incoming");
+            let case_groups=vec![(4,vec![entry(case_root.join("a/one"),4),entry(case_root.join("a/two"),4)])];
+            let case_plan=Plan::build(&case_groups,root).unwrap();
+            assert_eq!(case_plan.tasks[0],Work::Directory(case_root.join("a"),2));
             let dup=vec![(4,vec![entry(root.join("a/one"),4),entry(root.join("a/one"),4)])];
             assert!(Plan::build(&dup,root).is_none());
         }
