@@ -97,8 +97,15 @@ function Compare-R35Priority($rows,$owned){
 function R35-SingletonSelfTest{
     $e=Get-R35SyntheticEvidence
     $r=Read-R35Singleton $e 'baseline' 'verified';Assert-R35Accounting $r 1 0
-    foreach($bad in @($e.Replace('exact_mask=0x00120089','exact_mask=0x80'),$e.Replace('reduced_used=0','reduced_used=1'),$e.Replace('method=legacy calls=1','method=legacy calls=0'),$e+"`n"+$e)){
-        $failed=$false;try{[void](Read-R35Singleton $bad 'baseline' 'verified')}catch{$failed=$true};Require $failed 'R35 accepted corrupt evidence.'
+    $badCases=[ordered]@{
+        wrong_mask=$e.Replace('exact_mask=0x00120089','exact_mask=0x80')
+        reduced_authority=$e.Replace('reduced_used=0','reduced_used=1')
+        missing_call=$e.Replace('method=legacy calls=1','method=legacy calls=0')
+        duplicate_record=($e+"`n"+$e)
+    }
+    foreach($name in $badCases.Keys){
+        $bad=$badCases[$name]
+        $failed=$false;try{[void](Read-R35Singleton $bad 'baseline' 'verified')}catch{$failed=$true};Require $failed "R35 accepted corrupt evidence: $name."
     }
     $a=$e.Replace('profile=baseline','profile=exact').Replace('exact_used=0','exact_used=1').Replace('method=legacy calls=1 total_ns=20 max_ns=20','method=legacy calls=0 total_ns=0 max_ns=0').Replace('method=exact calls=0 total_ns=0 max_ns=0','method=exact calls=1 total_ns=10 max_ns=10')
     Require ((Read-R35Singleton $a 'exact' 'verified').singleton.exact_used -eq 1) 'R35 exact positive self-test failed.'
