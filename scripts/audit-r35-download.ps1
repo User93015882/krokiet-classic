@@ -1,5 +1,7 @@
 # Security audit of the original blocked R35 artifact. Never launch extracted
-# files, change them, weaken protection, alter exclusions, or publish a replacement ZIP.
+# files, change them, alter global protection/exclusions, or publish a replacement ZIP.
+# Defender diagnostic scan-only mode ignores configured exclusions; neither
+# the positive-control file nor the original artifact is ever executed.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $PSNativeCommandUseErrorActionPreference=$false
@@ -7,9 +9,13 @@ $expectedOuter='9FA5F92373FB7BCA46B7B90E11CB2A5F41C144DBBA033E25214CC242D14CF06D
 $expectedInner='2D861B7C64105B017CC2DC21D555F583245E48B717B21D6FECB8F38F7B009C67'
 $artifactId='18264336476'
 $evidence=Join-Path $env:GITHUB_WORKSPACE 'r35-audit-evidence'
-$base=$null
+$base=Join-Path $env:RUNNER_TEMP ('r35-original-audit-'+[Guid]::NewGuid().ToString('N'))
+$outer=Join-Path $base 'krokiet-classic-windows.zip'
+$outerDir=Join-Path $base 'outer'
+$innerDir=Join-Path $base 'extracted'
+$inner=Join-Path $outerDir 'krokiet-classic-release.zip'
 $logName='Microsoft-Windows-Windows Defender/Operational'
-New-Item -ItemType Directory -Path $evidence | Out-Null
+New-Item -ItemType Directory -Path $base,$evidence | Out-Null
 function Check([bool]$ok,[string]$message) { if(-not $ok) {throw $message} }
 function Assert-Hash([string]$path,[string]$expected) {
     $actual=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
@@ -88,30 +94,34 @@ try {
     $mp=@(Get-ChildItem -LiteralPath $platform -Directory | Sort-Object Name -Descending | ForEach-Object {Join-Path $_.FullName 'MpCmdRun.exe'} | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf}) | Select-Object -First 1
     if(-not $mp){$mp=Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'}
     Check (Test-Path -LiteralPath $mp -PathType Leaf) 'MpCmdRun not found.'
-    # GitHub's default D:\a\_temp is excluded by the hosted image.
-    # Select only a freshly created directory which Defender positively
-    # identifies as NOT excluded, before receiving any untrusted contents.
-    # No exclusion or protection is removed or weakened.
-    $parents=@(($env:SystemDrive+'\'),$env:ProgramData,$env:RUNNER_TEMP) | Select-Object -Unique
-    foreach($parent in $parents){
-        if(-not (Test-Path -LiteralPath $parent -PathType Container)){continue}
-        $candidate=Join-Path $parent ('r35-original-audit-'+[Guid]::NewGuid().ToString('N'))
-        try{New-Item -ItemType Directory -Path $candidate -ErrorAction Stop | Out-Null}catch{Write-Host "Cannot create fresh directory under $parent";continue}
-        $out=& $mp -CheckExclusion -Path $candidate 2>&1
-        $code=$LASTEXITCODE
-        Write-Host "Preflight $candidate : $($out -join ' ') (exit=$code)"
-        if($code -eq 1 -and ($out -join ' ') -match 'is not excluded'){
-            $base=$candidate
-            break
-        }
-        [IO.Directory]::Delete($candidate) # empty owned directory only
+    # Hosted images have broad exclusions. The vendor's documented
+    # custom scan-only mode ignores file exclusions and scans archives.
+    # It reports detections via output/exit status (not necessarily the
+    # normal detection event log). Do NOT set global Defender preferences
+    # to disable remediation or exclusions.
+    $exclusionOutput=& $mp -CheckExclusion -Path $base 2>&1
+    $exclusionCode=$LASTEXITCODE
+    Write-Host "Hosted scan path exclusion status: $exclusionOutput (exit=$exclusionCode)"
+    Check ($exclusionCode -in 0,1) 'Exclusion status unavailable.'
+    # Positive control: the standard, harmless 68-byte EICAR test string
+    # in a separate isolated directory. It is NOT an executable, and
+    # proves detection with the very command flags used on the release.
+    $controlDir=Join-Path $env:RUNNER_TEMP ('r35-scan-control-'+[Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $controlDir | Out-Null
+    $control=Join-Path $controlDir 'control.txt'
+    try {
+        $test='X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+        Check ($test.Length -eq 68) 'Positive control has unexpected length.'
+        [IO.File]::WriteAllText($control,$test,[Text.Encoding]::ASCII)
+        $controlOutput=& $mp -Scan -ScanType 3 -File $control -DisableRemediation 2>&1
+        $controlCode=$LASTEXITCODE
+        $controlOutput | ForEach-Object { Write-Host $_ }
+        Check ($controlCode -eq 2 -and ($controlOutput -join ' ') -match 'EICAR') 'Defender scan-only positive control did not identify EICAR; no release verdict.'
+        Write-Host 'SCAN_ONLY_POSITIVE_CONTROL_PASSED'
+    } finally {
+        if(Test-Path -LiteralPath $control -PathType Leaf){Remove-Item -LiteralPath $control -Force}
+        [IO.Directory]::Delete($controlDir)
     }
-    Check (-not [string]::IsNullOrWhiteSpace($base)) 'No independently verified non-excluded audit directory; no artifact retrieved.'
-    $outer=Join-Path $base 'krokiet-classic-windows.zip'
-    $outerDir=Join-Path $base 'outer'
-    $innerDir=Join-Path $base 'extracted'
-    $inner=Join-Path $outerDir 'krokiet-classic-release.zip'
-    Write-Host "PROTECTED_AUDIT_DIRECTORY=$base"
     # Cursor covers arrival and extraction as well as the explicit scan.
     $cursor=[long](Get-WinEvent -LogName $logName -MaxEvents 1 -ErrorAction Stop).RecordId
     Check (-not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) 'Missing read-only artifact token.'
@@ -132,45 +142,29 @@ try {
         [pscustomobject]@{path=[IO.Path]::GetRelativePath($innerDir,$_.FullName);status=[string]$sig.Status;signer=$(if($sig.SignerCertificate){$sig.SignerCertificate.Subject}else{''})}
     }) | Export-Csv -LiteralPath (Join-Path $evidence 'authenticode.csv') -NoTypeInformation
     Write-Host "Auditing $($inventory.Count) files including both archives and $($binaries.Count) executables/libraries."
-    # Require each path to be covered by Defender; do not change exclusions.
-    foreach($target in @($base)+@($inventory | ForEach-Object {Join-Path $base $_.path})){
-        $out=& $mp -CheckExclusion -Path $target 2>&1
-        $code=$LASTEXITCODE
-        Check ($code -eq 1 -and ($out -join ' ') -match 'is not excluded') "Defender exclusion check not verified: $target ($code): $out"
-    }
-    Write-Host 'EXCLUSION_CHECKS_PASSED'
-    $scanCursor=[long](Get-WinEvent -LogName $logName -MaxEvents 1 -ErrorAction Stop).RecordId
+    # All original unpacked files and both archive layers are in this
+    # one directory. Scan-only expressly ignores configured exclusions,
+    # even broad hosted-runner exclusions. No file in it is executed.
     $scanStart=Get-Date
-    & $mp -Scan -ScanType 3 -File $base
+    $scanOutput=& $mp -Scan -ScanType 3 -File $base -DisableRemediation 2>&1
     $code=$LASTEXITCODE
-    Write-Host "MPCMDRUN_EXIT=$code"
-    Check ($code -eq 0) 'Defender scan detected a threat or failed.'
-    # Return code 0 can also mean remediation. Require matching completion,
-    # no threat/cancellation events and unchanged hashes.
-    $complete=$false
-    $token=Split-Path -Leaf $base
-    for($wait=0;$wait -lt 30;$wait++){
-        $events=@(New-Events $scanCursor)
-        $starts=@($events | Where-Object {$_.Id -eq 1000 -and $_.ToXml().Contains($token)})
-        foreach($s in $starts){
-            $data=Event-Data $s
-            $id=$data['Scan ID']
-            if(-not $id){continue}
-            $ends=@($events | Where-Object {$_.Id -eq 1001 -and (Event-Data $_)['Scan ID'] -eq $id})
-            if($ends.Count -eq 1){
-                Check (@($events | Where-Object {$_.Id -eq 1002 -and (Event-Data $_)['Scan ID'] -eq $id}).Count -eq 0) 'Scan cancelled.'
-                Write-Host "SCAN_COMPLETED id=$id record=$($ends[0].RecordId) elapsed_seconds=$([Math]::Round(((Get-Date)-$scanStart).TotalSeconds,1))"
-                $complete=$true;break
-            }
-        }
-        if($complete){break}
-        Start-Sleep -Seconds 2
-    }
+    $scanOutput | ForEach-Object { Write-Host $_ }
+    $scanOutput | Set-Content -LiteralPath (Join-Path $evidence 'scan-output.txt') -Encoding UTF8
+    Write-Host "MPCMDRUN_EXIT=$code elapsed_seconds=$([Math]::Round(((Get-Date)-$scanStart).TotalSeconds,1))"
+    Check ($code -eq 0) 'Defender scan-only reported a detection or failed.'
+    # With no remediation possible in scan-only mode, code 0 cannot be
+    # explained by a successful remediation. Also require a completion
+    # statement and refuse any explicit detection or error indicators.
+    $scanText=$scanOutput -join "`n"
+    Check ($scanText -match '(?im)scan (finished|completed)') 'Defender did not state that the scan completed.'
+    Check ($scanText -notmatch '(?im)threat name\s*:|threat detected|malware detected|scan failed|scan error|error code\s*[:=]\s*(?!0x0(?:\s|$)|0(?:\s|$))') 'Scan output includes detection or error evidence.'
+    # Normal event logs are supplementary only in this documented mode;
+    # detection outcomes are reported directly by MpCmdRun.
     $allEvents=@(New-Events $cursor)
     @($allEvents | ForEach-Object { $_.ToXml() }) | Set-Content -LiteralPath (Join-Path $evidence 'defender-events.txt') -Encoding UTF8
-    Check $complete 'No matching completed custom scan event; no clean verdict.'
     $threatEvents=@($allEvents | Where-Object {$_.Id -in 1006,1007,1008,1116,1117,1118,1119})
-    Check ($threatEvents.Count -eq 0) 'Threat or remediation event on isolated runner.'
+    Check ($threatEvents.Count -eq 0) 'Threat or remediation event after positive-control cleanup.'
+    $token=Split-Path -Leaf $base
     $detections=@(Get-MpThreatDetection -ErrorAction Stop | Where-Object {(@($_.Resources) -join ' ') -like "*$token*"})
     Check ($detections.Count -eq 0) 'Threat detection associated with original files.'
     $after=Get-Inventory
@@ -180,6 +174,6 @@ try {
     Write-Host 'ORIGINAL_ARTIFACT_AUDIT_PASSED'
     $passed=$true
 } finally {
-    @("OriginalArtifactId=$artifactId","OuterSHA256=$expectedOuter","InnerSHA256=$expectedInner","Result=$(if($passed){'NO_DEFENDER_DETECTION_WITH_FULL_SCAN_PROOF'}else{'FAILED_OR_UNVERIFIED'})",'No original binaries or scripts executed. No replacement download produced. Not a Google Safe Browsing clearance.') | Set-Content -LiteralPath (Join-Path $evidence 'result.txt')
+    @("OriginalArtifactId=$artifactId","OuterSHA256=$expectedOuter","InnerSHA256=$expectedInner","Result=$(if($passed){'NO_DEFENDER_DETECTION_SCAN_ONLY_POSITIVE_CONTROL_PASSED'}else{'FAILED_OR_UNVERIFIED'})",'No original binaries or scripts executed. Microsoft documented scan-only custom mode included excluded files; positive control required. No replacement download produced. Not a Google Safe Browsing clearance.') | Set-Content -LiteralPath (Join-Path $evidence 'result.txt')
     Stop-Transcript | Out-Null
 }
