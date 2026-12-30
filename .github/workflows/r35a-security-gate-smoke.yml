@@ -1,0 +1,48 @@
+name: R35a hardened security gate smoke test
+run-name: R35a hardened gate on original R35 archive
+on:
+  push:
+    branches:
+      - v26al-r35a-release-verification
+    paths:
+      - 'scripts/verify-release.ps1'
+      - '.github/workflows/r35a-security-gate-smoke.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gate-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Self-test strict security evidence and archive parity
+        shell: pwsh
+        run: ./scripts/verify-release.ps1 -SelfTest
+      - name: Retrieve exact previously audited R35 archive (no execution)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $outer=Join-Path $env:RUNNER_TEMP 'r35-original-gate-smoke.zip'
+          $p=Join-Path $env:RUNNER_TEMP 'r35-original-gate-smoke'
+          & curl.exe --fail --location --silent --show-error --retry 3 -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/vnd.github+json' -o $outer "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18264336476/zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Original artifact retrieval failed' }
+          if ((Get-FileHash $outer -Algorithm SHA256).Hash -cne '9FA5F92373FB7BCA46B7B90E11CB2A5F41C144DBBA033E25214CC242D14CF06D') { throw 'Original artifact SHA mismatch' }
+          $z=[IO.Compression.ZipFile]::OpenRead($outer)
+          try {
+            if ($z.Entries.Count -ne 1 -or $z.Entries[0].FullName -cne 'krokiet-classic-release.zip') { throw 'Unexpected outer archive' }
+          } finally { $z.Dispose() }
+          [IO.Compression.ZipFile]::ExtractToDirectory($outer,$p)
+          ./scripts/verify-release.ps1 -AuditExistingZip (Join-Path $p 'krokiet-classic-release.zip') -ExpectedSha256 '2D861B7C64105B017CC2DC21D555F583245E48B717B21D6FECB8F38F7B009C67'
+      - name: Upload security evidence only (not executables)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r35a-gate-smoke-evidence
+          path: security-evidence/
+          if-no-files-found: warn
+          retention-days: 30

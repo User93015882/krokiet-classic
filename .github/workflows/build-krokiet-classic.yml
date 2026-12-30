@@ -43,6 +43,12 @@ jobs:
       - name: Check out wrapper repository
         uses: actions/checkout@v4
 
+      - name: Validate R35a security gate before compilation
+        shell: pwsh
+        run: |
+          ./scripts/verify-release.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Validate R15 PowerShell fault-runner syntax
         shell: pwsh
         run: |
@@ -1110,7 +1116,7 @@ jobs:
             throw "Directory launcher scope validation failed"
           }
 
-      - name: Verify complete release with Microsoft Defender
+      - name: R35a verify exact archive and full extracted release with Defender positive control
         shell: pwsh
         run: ./scripts/verify-release.ps1
 
@@ -1148,7 +1154,8 @@ jobs:
           - The executable inside the release is **krokiet.exe**.
           - Run **R35-AutoTest.cmd** normally (not elevated) for 110 isolated safety invocations including owned SMB and local access tests, an automatic warm-up, and 164 measured scans; upload R35-Auto-summary.json.
           - Retain the known-good executable; do not overwrite it.
-          - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
+          - The hardened security gate checks the exact archive, extracted file hashes, and requires a verified antivirus positive control before a clean full scan.
+          - A green tick is build/Defender verification, not a NAS runtime test or Chrome Safe Browsing clearance. Do not bypass a download warning.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
       - name: Upload verified release ZIP
