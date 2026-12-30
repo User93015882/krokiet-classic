@@ -1,0 +1,35 @@
+name: Audit exact R35 download (no execution)
+run-name: R35 original artifact security audit
+on:
+  push:
+    branches:
+      - security-audit-r35
+    paths:
+      - '.github/workflows/audit-r35-download.yml'
+      - 'scripts/audit-r35-download.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  original-artifact-audit:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out audit script
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and scan original R35 artifact without executing files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/audit-r35-download.ps1
+      - name: Upload text-only independent audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r35-original-download-audit-evidence
+          path: r35-audit-evidence/
+          if-no-files-found: warn
+          retention-days: 30
