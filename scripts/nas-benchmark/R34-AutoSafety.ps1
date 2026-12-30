@@ -11,6 +11,7 @@ $ErrorActionPreference='Stop'
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R32-FreshnessProfile.ps1")
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R33-ScheduleProfile.ps1")
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R34-QueryProfile.ps1")
+. (Join-Path (Split-Path -Parent $PSCommandPath) "R34-LocalReport.ps1")
 function Require([bool]$ok,[string]$message){if(-not $ok){throw $message}}
 function OneMatch([string]$inputText,[string]$pattern,[string]$description){
     $m=[regex]::Matches($inputText,$pattern,[Text.RegularExpressions.RegexOptions]::Multiline)
@@ -206,8 +207,8 @@ function Assert-WorkerProfile([string]$engine,[string]$requested,[string]$scope,
     [void](OneMatch $engine "NAS_DIAG_V26C hardlink_effective workers=$hardlink(?:\s|$)" 'effective hardlink pool')
 }
 function Run-Persistent([string]$stage,[string]$operation,[string]$action,[bool]$enabled,[int]$beforePending,[int]$afterPending,[switch]$Interrupt,[switch]$Override,[switch]$Tuned,[switch]$Sparse,[switch]$Chunk,[string]$Independent='',[string]$Shadow='',[string]$TraversalShadow='',[string]$NativeTraversal='',[string]$Freshness='',[string]$DirectorySchedule='',[string]$QueryProfile=''){
-    Assert-Manifest $root $inManifest;Assert-Manifest $outside $outManifest
     $state.active_case=[ordered]@{case=$stage;mode='persistent';exit_code=$null};Save-Summary
+    Assert-Manifest $root $inManifest;Assert-Manifest $outside $outManifest
     $caseDir=Join-Path $persistentRoot $stage
     [void](New-Item -ItemType Directory -Path $caseDir)
     $script:activeCaseDir=$caseDir
@@ -462,9 +463,9 @@ $offline=$root+'_offline'
 $outside=Join-Path 'W:\' "Incoming_R22_Test_$nonce"
 $marker='.krokiet-r22-owned'
 $createdIn=$false;$createdOut=$false;$running=$null;$unsafeRunning=$false;$seedCache=$null;$activeCaseDir=$null
-$state=[ordered]@{status='STARTED';runner='R34-query-efficiency-safety';started=(Get-Date).ToString('o');ended=$null;mapping='NOT_VERIFIED';fixture='NOT_CREATED';test_binary_sha256=$null;scans=@();cases=@();persistent_scans=@();freshness_mutation=$null;owned_schedule=$null;owned_query=$null;cleanup='NOT_NEEDED';error=$null;active_case=$null;failure_details=$null;network_test='Owned folder unavailable/restored; actual NAS or W: disconnection not performed';cache_policy='Fresh seed; identical legacy BLAKE3 prehash/full-hash caches; production caches untouched; fresh SQLite per scan'}
-function Note([string]$message){$message | Tee-Object -FilePath $progress -Append | Out-Host}
-function Save-Summary{$state | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $report -Encoding UTF8}
+$state=[ordered]@{status='STARTED';runner='R34-query-efficiency-safety';started=(Get-Date).ToString('o');ended=$null;mapping='NOT_VERIFIED';fixture='NOT_CREATED';test_binary_sha256=$null;scans=@();cases=@();persistent_scans=@();freshness_mutation=$null;owned_schedule=$null;owned_query=$null;cleanup='NOT_NEEDED';error=$null;error_location=$null;reporting_revision='R34a';active_case=$null;failure_details=$null;network_test='Owned folder unavailable/restored; actual NAS or W: disconnection not performed';cache_policy='Fresh seed; identical legacy BLAKE3 prehash/full-hash caches; production caches untouched; fresh SQLite per scan'}
+function Note([string]$message){Write-R34LocalProgress $progress $message}
+function Save-Summary{Write-R34LocalReport $report ($state | ConvertTo-Json -Depth 10)}
 $baseTime=[DateTime]::UtcNow.AddMinutes(-10)
 $inManifest=@{'a1.dat'=1;'a2.dat'=1;'a3.dat'=1;'b1.dat'=2;'b2.dat'=2;'c1.dat'=3;'c2.dat'=3;'r1.dat'=4;'r2.dat'=4;'u1.dat'=5}
 $outManifest=@{'o1.dat'=6;'o2.dat'=6}
@@ -854,14 +855,15 @@ try{
     $state.active_case=$null;$script:activeCaseDir=$null;Save-Summary
     $state.status='PASS_ALL_CASES'   
 }catch{
-    $state.status='STOPPED_OR_NOT_VERIFIED';$state.error=$_.Exception.Message
+    $state.status='STOPPED_OR_NOT_VERIFIED';$state.error=$_.Exception.Message;$state.error_location=Get-R34ErrorLocation $_
+    $state.failure_details=[ordered]@{case=$(if($null -ne $state.active_case){$state.active_case.case}else{$null});last_completed_persistent=$(if($state.persistent_scans.Count -gt 0){$state.persistent_scans[-1].stage}else{$null});location=$state.error_location}
     Note ("STOPPED: "+$state.error)
     # Only logs from the isolated current fixture case; bounded and text-only.
     if($null -ne $activeCaseDir){
         $logDir=Join-Path $activeCaseDir 'cache'
         if($state.active_case.mode -eq 'persistent'){$logDir=$persistentCache}
         $state.failure_details=[ordered]@{
-            case=$state.active_case.case;mode=$state.active_case.mode;exit_code=$state.active_case.exit_code
+            case=$state.active_case.case;mode=$state.active_case.mode;exit_code=$state.active_case.exit_code;location=$state.error_location
             stdout_tail=@(Read-DiagnosticTail (Join-Path $activeCaseDir 'stdout.txt') 25)
             stderr_tail=@(Read-DiagnosticTail (Join-Path $activeCaseDir 'stderr.txt') 25)
             engine_tail=@(Read-DiagnosticTail (Join-Path $logDir 'r22-engine.log') 35)

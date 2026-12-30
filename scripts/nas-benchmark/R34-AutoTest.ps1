@@ -3,7 +3,9 @@ param([switch]$SelfTest)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $here=Split-Path -Parent $PSCommandPath
+. (Join-Path $here 'R34-LocalReport.ps1')
 if($SelfTest){
+    R34-LocalReportSelfTest
     foreach($name in @('R34-AutoSafety.ps1','R34-AutoPerformance.ps1')){
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here $name) -SelfTest
         if($LASTEXITCODE -ne 0){throw "$name self-test failed"}
@@ -22,14 +24,14 @@ while($null -ne $item){
 $root=Join-Path $here ('R34-Auto-results-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8))
 [void](New-Item -ItemType Directory -Path $root)
 $report=Join-Path $root 'R34-Auto-summary.json'
-$state=[ordered]@{status='STARTED';started=(Get-Date).ToString('o');ended=$null;safety=$null;performance=$null;error=$null;phase='safety'}
-function Save-Report{$state | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $report -Encoding UTF8}
+$state=[ordered]@{status='STARTED';started=(Get-Date).ToString('o');ended=$null;safety=$null;performance=$null;error=$null;error_location=$null;reporting_revision='R34a';phase='safety'}
+function Save-Report{Write-R34LocalReport $report ($state | ConvertTo-Json -Depth 16)}
 function Run-Child([string]$script,[string]$subdir,[string]$summary){
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here $script) -SuiteRoot $root | Out-Host
     $code=$LASTEXITCODE
     $p=Join-Path (Join-Path $root $subdir) $summary
     if(-not (Test-Path -LiteralPath $p -PathType Leaf)){throw "$script did not produce a summary (exit $code)."}
-    $data=Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json
+    $data=Read-R34LocalReport $p | ConvertFrom-Json
     return [pscustomobject]@{code=$code;data=$data}
 }
 try{
@@ -95,7 +97,7 @@ try{
     }
     $state.status='PASS_ALL_R34_TESTS'   ;$state.phase='complete'
 }catch{
-    $state.status='STOPPED_OR_NOT_VERIFIED';$state.error=$_.Exception.Message
+    $state.status='STOPPED_OR_NOT_VERIFIED';$state.error=$_.Exception.Message;$state.error_location=Get-R34ErrorLocation $_
     Write-Host ("STOPPED: "+$state.error)
 }finally{
     $state.ended=(Get-Date).ToString('o');Save-Report

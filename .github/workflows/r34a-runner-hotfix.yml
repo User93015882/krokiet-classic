@@ -1,0 +1,42 @@
+name: R34a one-click runner correction
+run-name: R34a runner | ${{ github.sha }}
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v26al-r34a-runner-reliability
+    paths:
+      - 'scripts/nas-benchmark/R34*'
+      - 'scripts/nas-benchmark/README-R34A-RUNNER.txt'
+      - '.github/workflows/r34a-runner-hotfix.yml'
+jobs:
+  runner-validation:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate PowerShell and real Windows lock handling
+        shell: powershell
+        run: |
+          foreach ($file in @('R34-LocalReport.ps1','R34-QueryProfile.ps1','R34-AutoSafety.ps1','R34-AutoPerformance.ps1','R34-AutoTest.ps1')) {
+            $path=Join-Path 'scripts/nas-benchmark' $file
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "Parser failed: $file" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R34-AutoTest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R34a combined self-test failed' }
+      - name: Package verified runner-only overlay
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path runner-overlay | Out-Null
+          foreach ($name in @('R34-LocalReport.ps1','R34-AutoSafety.ps1','R34-AutoPerformance.ps1','R34-AutoTest.ps1','README-R34A-RUNNER.txt')) {
+            Copy-Item -LiteralPath (Join-Path 'scripts/nas-benchmark' $name) -Destination runner-overlay
+          }
+      - name: Upload verified R34a runner overlay
+        uses: actions/upload-artifact@v4
+        with:
+          name: R34a-runner-hotfix
+          path: runner-overlay/
+          if-no-files-found: error

@@ -13,6 +13,7 @@ Set-StrictMode -Version Latest
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R32-FreshnessProfile.ps1")
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R33-ScheduleProfile.ps1")
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R34-QueryProfile.ps1")
+. (Join-Path (Split-Path -Parent $PSCommandPath) "R34-LocalReport.ps1")
 function Require([bool]$condition,[string]$message){
     if(-not $condition){throw $message}
 }
@@ -450,10 +451,10 @@ $progressPath=Join-Path $results 'R34-Performance-progress.txt'
 $state=[ordered]@{
     status='STARTED'; runner_version='R34-query-efficiency'; timing_source='engine_find_duplicates'; started=(Get-Date).ToString('o'); ended=$null; sequence=@('reference','fast','fast','reference','standard-idle','idle','tuned-idle','chunk-idle','idle','chunk-idle','tuned-idle','tuned-idle','idle','chunk-idle','tuned-idle','chunk-idle','idle','chunk-idle','idle','tuned-idle','chunk-idle','tuned-idle','idle','standard-idle','pair-reference-idle','pair-idle','pair-idle','pair-reference-idle','r28-base-idle','r28-3x2-idle','r28-4x4-idle','r28-4x3-idle','r28-3x2-idle','r28-4x3-idle','r28-base-idle','r28-4x4-idle','r28-4x3-idle','r28-4x4-idle','r28-3x2-idle','r28-base-idle','r28-4x4-idle','r28-base-idle','r28-4x3-idle','r28-3x2-idle','r28-4x4-idle','r28-base-idle','r28-4x3-idle','r28-3x2-idle','r28-4x3-idle','r28-4x4-idle','r28-3x2-idle','r28-base-idle','r28-3x2-idle','r28-4x3-idle','r28-base-idle','r28-4x4-idle','r28-base-idle','r28-3x2-idle','r28-4x4-idle','r28-4x3-idle','r29-base-idle','r29-shadow-idle','r29-shadow-idle','r29-base-idle','r29-base-idle','r29-shadow-idle','r29-shadow-idle','r29-base-idle','r30-base-idle','r30-shadow-idle','r30-shadow-idle','r30-base-idle','r30-base-idle','r30-shadow-idle','r30-shadow-idle','r30-base-idle','r31-base-idle','r31-native-idle','r31-native-idle','r31-base-idle','r31-base-idle','r31-native-idle','r31-native-idle','r31-base-idle','r31-base-idle','r31-native-idle','r31-native-idle','r31-base-idle','r32-base-idle','r32-shadow-idle','r32-shadow-idle','r32-base-idle','r32-base-idle','r32-shadow-idle','r32-shadow-idle','r32-base-idle','r33-base-idle','r33-scheduled-idle','r33-scheduled-idle','r33-base-idle','r33-base-idle','r33-scheduled-idle','r33-scheduled-idle','r33-base-idle','r33-base-idle','r33-scheduled-idle','r33-scheduled-idle','r33-base-idle','r34-baseline-idle','r34-b128-idle','r34-attrs-idle','r34-b256-idle','r34-b128-idle','r34-b256-idle','r34-baseline-idle','r34-attrs-idle','r34-b256-idle','r34-attrs-idle','r34-b128-idle','r34-baseline-idle','r34-attrs-idle','r34-baseline-idle','r34-b256-idle','r34-b128-idle','r34-b128-idle','r34-b256-idle','r34-baseline-idle','r34-attrs-idle','r34-baseline-idle','r34-b128-idle','r34-attrs-idle','r34-b256-idle','r34-attrs-idle','r34-baseline-idle','r34-b256-idle','r34-b128-idle','r34-b256-idle','r34-attrs-idle','r34-b128-idle','r34-baseline-idle')
     scan_source='W:\Incoming'; policy='Automatic warm-up followed by 140 fresh processes, identical copied saved preset and warmed BLAKE3 cache snapshot; R24 persisted settings in isolated config; no NAS writes.'
-    preset_index=$null; executable_sha256=$null; warmup=$null; scans=@(); statistics=$null; disk_preflight=$null; error=$null; active_mode=$null; diagnostic_lines=@()
+    preset_index=$null; executable_sha256=$null; warmup=$null; scans=@(); statistics=$null; disk_preflight=$null; error=$null; error_location=$null; reporting_revision='R34a'; active_mode=$null; diagnostic_lines=@()
 }
-function Note([string]$message){$message | Tee-Object -FilePath $progressPath -Append | Out-Host}
-function Save-Summary{$state | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $summaryPath -Encoding UTF8}
+function Note([string]$message){Write-R34LocalProgress $progressPath $message}
+function Save-Summary{Write-R34LocalReport $summaryPath ($state | ConvertTo-Json -Depth 10)}
 $original=@{}
 $envKeys=@('LOCALAPPDATA','CZKAWKA_CONFIG_PATH','CZKAWKA_CACHE_PATH','DISABLE_FILE_LOGGING')
 $existing=@(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.Name -in $envKeys})
@@ -766,7 +767,7 @@ try{
     Note 'All 140 measured scans completed with matching fingerprints. All experimental profiles remain opt-in.'
 }catch{
     $state.status='STOPPED_OR_NOT_VERIFIED'
-    $state.error=$_.Exception.Message
+    $state.error=$_.Exception.Message;$state.error_location=Get-R34ErrorLocation $_
     Note ("STOPPED: "+$state.error)
 }finally{
     $state.ended=(Get-Date).ToString('o')
