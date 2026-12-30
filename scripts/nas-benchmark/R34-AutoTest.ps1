@@ -24,7 +24,7 @@ while($null -ne $item){
 $root=Join-Path $here ('R34-Auto-results-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8))
 [void](New-Item -ItemType Directory -Path $root)
 $report=Join-Path $root 'R34-Auto-summary.json'
-$state=[ordered]@{status='STARTED';started=(Get-Date).ToString('o');ended=$null;safety=$null;performance=$null;error=$null;error_location=$null;reporting_revision='R34a';phase='safety'}
+$state=[ordered]@{status='STARTED';started=(Get-Date).ToString('o');ended=$null;safety=$null;performance=$null;error=$null;error_location=$null;reporting_revision='R34b';phase='safety'}
 function Save-Report{Write-R34LocalReport $report ($state | ConvertTo-Json -Depth 16)}
 function Run-Child([string]$script,[string]$subdir,[string]$summary){
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here $script) -SuiteRoot $root | Out-Host
@@ -45,6 +45,8 @@ try{
     $p=Run-Child 'R34-AutoPerformance.ps1' 'performance' 'R34-Performance-summary.json'
     $state.performance=$p.data;Save-Report
     if($p.code -ne 0 -or $p.data.status -ne 'PASS_140_RUNS_PARITY' -or $p.data.scans.Count -ne 140){throw 'Performance verification did not complete.'}
+    if($p.data.reporting_revision -ne 'R34b' -or $p.data.disk_preflight.mode -ne 'rolling' -or $p.data.scratch_cache_retirement.completed_runs -ne 141 -or -not $p.data.scratch_cache_retirement.logs_retained){throw 'Rolling cache verification incomplete.'}
+
     $probes=@($s.data.persistent_scans | Where-Object {$_.stage -like '*-pair-*'})
     if($probes.Count -ne 3){throw 'R26 live pair fixture checks incomplete.'}
     if(@($probes | Where-Object {$_.sparse_probe.direct_supported -ne $true}).Count -gt 0){

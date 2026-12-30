@@ -14,6 +14,7 @@ Set-StrictMode -Version Latest
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R33-ScheduleProfile.ps1")
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R34-QueryProfile.ps1")
 . (Join-Path (Split-Path -Parent $PSCommandPath) "R34-LocalReport.ps1")
+. (Join-Path (Split-Path -Parent $PSCommandPath) "R34-RollingCache.ps1")
 function Require([bool]$condition,[string]$message){
     if(-not $condition){throw $message}
 }
@@ -251,6 +252,7 @@ function Compare-R28Blocks($rows,[string]$candidate,[string]$stage){
     return [ordered]@{matched_blocks=$pairs;wins=$wins;median_gain_pct=[Math]::Round($median,2);median_stage_gain_pct=[Math]::Round($stageMedian,2);meets_review_gate=($wins -ge 7 -and $median -ge 5 -and $stageMedian -gt 0)}
 }
 if($SelfTest){
+    R34-RollingCacheSelfTest
     R27-ProfileSelfTest
     R28-WorkerSelfTest
     R29-ShadowSelfTest
@@ -451,10 +453,33 @@ $progressPath=Join-Path $results 'R34-Performance-progress.txt'
 $state=[ordered]@{
     status='STARTED'; runner_version='R34-query-efficiency'; timing_source='engine_find_duplicates'; started=(Get-Date).ToString('o'); ended=$null; sequence=@('reference','fast','fast','reference','standard-idle','idle','tuned-idle','chunk-idle','idle','chunk-idle','tuned-idle','tuned-idle','idle','chunk-idle','tuned-idle','chunk-idle','idle','chunk-idle','idle','tuned-idle','chunk-idle','tuned-idle','idle','standard-idle','pair-reference-idle','pair-idle','pair-idle','pair-reference-idle','r28-base-idle','r28-3x2-idle','r28-4x4-idle','r28-4x3-idle','r28-3x2-idle','r28-4x3-idle','r28-base-idle','r28-4x4-idle','r28-4x3-idle','r28-4x4-idle','r28-3x2-idle','r28-base-idle','r28-4x4-idle','r28-base-idle','r28-4x3-idle','r28-3x2-idle','r28-4x4-idle','r28-base-idle','r28-4x3-idle','r28-3x2-idle','r28-4x3-idle','r28-4x4-idle','r28-3x2-idle','r28-base-idle','r28-3x2-idle','r28-4x3-idle','r28-base-idle','r28-4x4-idle','r28-base-idle','r28-3x2-idle','r28-4x4-idle','r28-4x3-idle','r29-base-idle','r29-shadow-idle','r29-shadow-idle','r29-base-idle','r29-base-idle','r29-shadow-idle','r29-shadow-idle','r29-base-idle','r30-base-idle','r30-shadow-idle','r30-shadow-idle','r30-base-idle','r30-base-idle','r30-shadow-idle','r30-shadow-idle','r30-base-idle','r31-base-idle','r31-native-idle','r31-native-idle','r31-base-idle','r31-base-idle','r31-native-idle','r31-native-idle','r31-base-idle','r31-base-idle','r31-native-idle','r31-native-idle','r31-base-idle','r32-base-idle','r32-shadow-idle','r32-shadow-idle','r32-base-idle','r32-base-idle','r32-shadow-idle','r32-shadow-idle','r32-base-idle','r33-base-idle','r33-scheduled-idle','r33-scheduled-idle','r33-base-idle','r33-base-idle','r33-scheduled-idle','r33-scheduled-idle','r33-base-idle','r33-base-idle','r33-scheduled-idle','r33-scheduled-idle','r33-base-idle','r34-baseline-idle','r34-b128-idle','r34-attrs-idle','r34-b256-idle','r34-b128-idle','r34-b256-idle','r34-baseline-idle','r34-attrs-idle','r34-b256-idle','r34-attrs-idle','r34-b128-idle','r34-baseline-idle','r34-attrs-idle','r34-baseline-idle','r34-b256-idle','r34-b128-idle','r34-b128-idle','r34-b256-idle','r34-baseline-idle','r34-attrs-idle','r34-baseline-idle','r34-b128-idle','r34-attrs-idle','r34-b256-idle','r34-attrs-idle','r34-baseline-idle','r34-b256-idle','r34-b128-idle','r34-b256-idle','r34-attrs-idle','r34-b128-idle','r34-baseline-idle')
     scan_source='W:\Incoming'; policy='Automatic warm-up followed by 140 fresh processes, identical copied saved preset and warmed BLAKE3 cache snapshot; R24 persisted settings in isolated config; no NAS writes.'
-    preset_index=$null; executable_sha256=$null; warmup=$null; scans=@(); statistics=$null; disk_preflight=$null; error=$null; error_location=$null; reporting_revision='R34a'; active_mode=$null; diagnostic_lines=@()
+    preset_index=$null; executable_sha256=$null; warmup=$null; scans=@(); statistics=$null; disk_preflight=$null; error=$null; error_location=$null; reporting_revision='R34b'; scratch_cache_retirement=[ordered]@{completed_runs=0;removed_files=0;removed_bytes=[long]0;locked_files=0;logs_retained=$true}; active_mode=$null; diagnostic_lines=@()
 }
 function Note([string]$message){Write-R34LocalProgress $progressPath $message}
 function Save-Summary{Write-R34LocalReport $summaryPath ($state | ConvertTo-Json -Depth 10)}
+function Retire-VerifiedRun([string]$run,[string]$runName,[string]$token){
+    # Caller must have completed parsing, parity, cache-state checks and a
+    # durable report save. Verify no application process remains active.
+    Require ((@(Get-Process -Name 'krokiet' -ErrorAction SilentlyContinue)).Count -eq 0) 'Krokiet still running; disposable cache retirement refused.'
+    $retired=Remove-R34CompletedCache $results $run $runName $token
+    $state.scratch_cache_retirement.completed_runs++
+    $state.scratch_cache_retirement.removed_files+=$retired.files
+    $state.scratch_cache_retirement.removed_bytes+=$retired.bytes
+    $state.scratch_cache_retirement.locked_files+=$retired.locked
+    Save-Summary
+}
+function Assert-R34RollingSpace([long]$seedBytes){
+    $available=[long]([IO.DriveInfo]::new([IO.Path]::GetPathRoot($results))).AvailableFreeSpace
+    $estimated=Get-R34WorkingSpace $seedBytes
+    if($null -eq $state.disk_preflight){
+        $state.disk_preflight=[ordered]@{seed_bytes=$seedBytes;available_bytes=$available;estimated_required_bytes=$estimated;reserve='two working cache copies plus one GiB; check before every timed scan';mode='rolling';minimum_available_bytes=$available;last_available_bytes=$available;checks=0}
+    }
+    $state.disk_preflight.last_available_bytes=$available
+    $state.disk_preflight.minimum_available_bytes=[Math]::Min([long]$state.disk_preflight.minimum_available_bytes,$available)
+    $state.disk_preflight.checks++
+    Save-Summary
+    Require ($available -ge $estimated) 'Insufficient free local disk space for the next isolated scan and reserve. Previous verified results and logs retained; no further timed scans started.'
+}
 $original=@{}
 $envKeys=@('LOCALAPPDATA','CZKAWKA_CONFIG_PATH','CZKAWKA_CACHE_PATH','DISABLE_FILE_LOGGING')
 $existing=@(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*' -or $_.Name -in $envKeys})
@@ -495,16 +520,19 @@ try{
     foreach($name in $optional){$source=Join-Path $cache $name;if(Test-Path -LiteralPath $source -PathType Leaf){Copy-PlainFile $source (Join-Path $seedCache $name)}}
     Note "Verified share and saved preset $($idx+1). Original config and cache will remain untouched."
     Save-Summary
+    $seedBytes=[long]0
     for($i=-1;$i -lt $state.sequence.Count;$i++){
         $warmup=$i -eq -1
         $mode=if($warmup){'reference'}else{[string]$state.sequence[$i]};$n=$i+1
         $state.active_mode=if($warmup){'warmup'}else{$mode};$state.diagnostic_lines=@();Save-Summary
+        if(-not $warmup){Assert-R34RollingSpace $seedBytes}
         Assert-Share
         Require ((@(Get-Process -Name 'krokiet' -ErrorAction SilentlyContinue)).Count -eq 0) 'Another Krokiet process is running; refusing concurrent scans.'
         $id="R34-auto-$stamp-$n-$mode"
-        $run=Join-Path $results "$n-$mode";$runConfig=Join-Path $run 'config';$runCache=Join-Path $run 'cache';$runApp=Join-Path $run 'localappdata'
+        $runName="$n-$mode";$run=Join-Path $results $runName;$runConfig=Join-Path $run 'config';$runCache=Join-Path $run 'cache';$runApp=Join-Path $run 'localappdata'
         [void](New-Item -ItemType Directory -Path $run)
         [void](New-Item -ItemType Directory -Path $runConfig,$runCache,$runApp)
+        $runOwner=New-R34RunOwner $results $run $runName
         foreach($item in Get-ChildItem -LiteralPath $seedConfig -File){Copy-PlainFile $item.FullName (Join-Path $runConfig $item.Name)}
         foreach($item in Get-ChildItem -LiteralPath $seedCache -File){Copy-PlainFile $item.FullName (Join-Path $runCache $item.Name)}
         foreach($item in @(Get-ChildItem Env: | Where-Object {$_.Name -like 'KROKIET_*'})){Remove-Item "Env:$($item.Name)" -ErrorAction SilentlyContinue}
@@ -572,13 +600,13 @@ try{
             foreach($file in Get-ChildItem -LiteralPath $seedCache -File){Remove-Item -LiteralPath $file.FullName}
             foreach($name in $required){Copy-PlainFile (Join-Path $runCache $name) (Join-Path $seedCache $name)}
             foreach($name in $optional){$source=Join-Path $runCache $name;if(Test-Path -LiteralPath $source -PathType Leaf){Copy-PlainFile $source (Join-Path $seedCache $name)}}
-            # Sixty fresh cache snapshots plus logs remain on the local disk for inspection.
+            # The immutable warmed seed is copied before each fresh process.
+            # Persist warm-up evidence, then retire only its disposable hash
+            # cache files. Logs, configuration and marker files remain.
             $seedBytes=[long](Get-ChildItem -LiteralPath $seedCache -File | Measure-Object -Property Length -Sum).Sum
-            $available=[long]([IO.DriveInfo]::new([IO.Path]::GetPathRoot($results))).AvailableFreeSpace
-            $estimated=[long](2*$seedBytes*$state.sequence.Count+1GB)
-            $state.disk_preflight=[ordered]@{seed_bytes=$seedBytes;available_bytes=$available;estimated_required_bytes=$estimated;reserve='two copies per timed run plus one GiB'}
             Save-Summary
-            Require ($available -ge $estimated) 'Insufficient estimated free local disk space for all 140 isolated cache snapshots. Extract on a larger local disk; no timed runs started.'
+            Retire-VerifiedRun $run $runName $runOwner
+            Assert-R34RollingSpace $seedBytes
             Note "Warm-up complete: groups=$($entry.groups), members=$($entry.members), new hashes=$($entry.new_hashes)."
             continue
         }
@@ -611,7 +639,6 @@ try{
         $entry | Add-Member -NotePropertyName r28_block -NotePropertyValue $r28block
         $entry | Add-Member -NotePropertyName wall_ms -NotePropertyValue $timer.ElapsedMilliseconds
         $state.scans+= $entry
-        Save-Summary
         if($state.scans.Count -gt 1){
             $first=$state.scans[0]
             Require (($entry.fingerprint -ceq $first.fingerprint) -and ($entry.groups -eq $first.groups) -and ($entry.members -eq $first.members)) 'Duplicate membership mismatch. No further scans started.'
@@ -622,6 +649,8 @@ try{
             }
             for($j=0;$j -lt $entry.cache_records.Count;$j++){Require ($entry.cache_records[$j].entries_before -eq $first.cache_records[$j].entries_before) 'Cache seed entry counts changed between scans.'}
         }
+        Save-Summary
+        Retire-VerifiedRun $run $runName $runOwner
         Note "Scan $n complete: $([Math]::Round($entry.total_ms/1000.0,3))s engine time; skipped=$($entry.skipped_exists); groups=$($entry.groups); members=$($entry.members); parity passed."
     }
     $fast=@($state.scans | Where-Object {$_.mode -eq 'fast'});$reference=@($state.scans | Where-Object {$_.mode -eq 'reference'})
@@ -763,6 +792,7 @@ try{
     }
     $state.statistics=[ordered]@{query_efficiency=$r34Stats;directory_schedule=$r33Stats;freshness_shadow=$r32Stats;native_traversal=$r31Stats;traversal_shadow=$r30Stats;identity_shadow=$shadowStats;by_mode=$byMode;independent_workers=$independent;tuned_total_gain_pct=[Math]::Round($r25Gain,2);tuned_metadata_gain_pct=[Math]::Round($metaGain,2);worker_recommendation=$recommend;worker_blocks=$workerBlocks;chunk_total_gain_pct=[Math]::Round($chunkGain,2);chunk_traversal_gain_pct=[Math]::Round($chunkTraversalGain,2);chunk_blocks=$chunkBlocks;chunk_recommendation=$chunkRecommendation;pair_total_gain_pct=[Math]::Round($pairGain,2);pair_hardlink_gain_pct=[Math]::Round($hardGain,2);pair_recommendation=$pairRecommendation;automatic_rollout=$false}
     $state.active_mode=$null;$state.diagnostic_lines=@()
+    Require ($state.scratch_cache_retirement.completed_runs -eq $state.sequence.Count+1) 'Rolling cache retirement accounting incomplete.'
     $state.status='PASS_140_RUNS_PARITY'
     Note 'All 140 measured scans completed with matching fingerprints. All experimental profiles remain opt-in.'
 }catch{

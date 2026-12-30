@@ -463,7 +463,7 @@ $offline=$root+'_offline'
 $outside=Join-Path 'W:\' "Incoming_R22_Test_$nonce"
 $marker='.krokiet-r22-owned'
 $createdIn=$false;$createdOut=$false;$running=$null;$unsafeRunning=$false;$seedCache=$null;$activeCaseDir=$null
-$state=[ordered]@{status='STARTED';runner='R34-query-efficiency-safety';started=(Get-Date).ToString('o');ended=$null;mapping='NOT_VERIFIED';fixture='NOT_CREATED';test_binary_sha256=$null;scans=@();cases=@();persistent_scans=@();freshness_mutation=$null;owned_schedule=$null;owned_query=$null;cleanup='NOT_NEEDED';error=$null;error_location=$null;reporting_revision='R34a';active_case=$null;failure_details=$null;network_test='Owned folder unavailable/restored; actual NAS or W: disconnection not performed';cache_policy='Fresh seed; identical legacy BLAKE3 prehash/full-hash caches; production caches untouched; fresh SQLite per scan'}
+$state=[ordered]@{status='STARTED';runner='R34-query-efficiency-safety';started=(Get-Date).ToString('o');ended=$null;mapping='NOT_VERIFIED';fixture='NOT_CREATED';test_binary_sha256=$null;scans=@();cases=@();persistent_scans=@();freshness_mutation=$null;owned_schedule=$null;owned_query=$null;cleanup='NOT_NEEDED';error=$null;error_location=$null;reporting_revision='R34b';active_case=$null;failure_details=$null;network_test='Owned folder unavailable/restored; actual NAS or W: disconnection not performed';cache_policy='Fresh seed; identical legacy BLAKE3 prehash/full-hash caches; production caches untouched; fresh SQLite per scan'}
 function Note([string]$message){Write-R34LocalProgress $progress $message}
 function Save-Summary{Write-R34LocalReport $report ($state | ConvertTo-Json -Depth 10)}
 $baseTime=[DateTime]::UtcNow.AddMinutes(-10)
