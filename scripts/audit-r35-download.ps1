@@ -7,13 +7,9 @@ $expectedOuter='9FA5F92373FB7BCA46B7B90E11CB2A5F41C144DBBA033E25214CC242D14CF06D
 $expectedInner='2D861B7C64105B017CC2DC21D555F583245E48B717B21D6FECB8F38F7B009C67'
 $artifactId='18264336476'
 $evidence=Join-Path $env:GITHUB_WORKSPACE 'r35-audit-evidence'
-$base=Join-Path $env:RUNNER_TEMP ('r35-original-audit-'+[Guid]::NewGuid().ToString('N'))
-$outer=Join-Path $base 'krokiet-classic-windows.zip'
-$outerDir=Join-Path $base 'outer'
-$innerDir=Join-Path $base 'extracted'
-$inner=Join-Path $outerDir 'krokiet-classic-release.zip'
+$base=$null
 $logName='Microsoft-Windows-Windows Defender/Operational'
-New-Item -ItemType Directory -Path $base,$evidence | Out-Null
+New-Item -ItemType Directory -Path $evidence | Out-Null
 function Check([bool]$ok,[string]$message) { if(-not $ok) {throw $message} }
 function Assert-Hash([string]$path,[string]$expected) {
     $actual=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
@@ -92,6 +88,30 @@ try {
     $mp=@(Get-ChildItem -LiteralPath $platform -Directory | Sort-Object Name -Descending | ForEach-Object {Join-Path $_.FullName 'MpCmdRun.exe'} | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf}) | Select-Object -First 1
     if(-not $mp){$mp=Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'}
     Check (Test-Path -LiteralPath $mp -PathType Leaf) 'MpCmdRun not found.'
+    # GitHub's default D:\a\_temp is excluded by the hosted image.
+    # Select only a freshly created directory which Defender positively
+    # identifies as NOT excluded, before receiving any untrusted contents.
+    # No exclusion or protection is removed or weakened.
+    $parents=@(($env:SystemDrive+'\'),$env:ProgramData,$env:RUNNER_TEMP) | Select-Object -Unique
+    foreach($parent in $parents){
+        if(-not (Test-Path -LiteralPath $parent -PathType Container)){continue}
+        $candidate=Join-Path $parent ('r35-original-audit-'+[Guid]::NewGuid().ToString('N'))
+        try{New-Item -ItemType Directory -Path $candidate -ErrorAction Stop | Out-Null}catch{Write-Host "Cannot create fresh directory under $parent";continue}
+        $out=& $mp -CheckExclusion -Path $candidate 2>&1
+        $code=$LASTEXITCODE
+        Write-Host "Preflight $candidate : $($out -join ' ') (exit=$code)"
+        if($code -eq 1 -and ($out -join ' ') -match 'is not excluded'){
+            $base=$candidate
+            break
+        }
+        [IO.Directory]::Delete($candidate) # empty owned directory only
+    }
+    Check (-not [string]::IsNullOrWhiteSpace($base)) 'No independently verified non-excluded audit directory; no artifact retrieved.'
+    $outer=Join-Path $base 'krokiet-classic-windows.zip'
+    $outerDir=Join-Path $base 'outer'
+    $innerDir=Join-Path $base 'extracted'
+    $inner=Join-Path $outerDir 'krokiet-classic-release.zip'
+    Write-Host "PROTECTED_AUDIT_DIRECTORY=$base"
     # Cursor covers arrival and extraction as well as the explicit scan.
     $cursor=[long](Get-WinEvent -LogName $logName -MaxEvents 1 -ErrorAction Stop).RecordId
     Check (-not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) 'Missing read-only artifact token.'
