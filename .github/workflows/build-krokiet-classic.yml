@@ -22,6 +22,7 @@ on:
       - 'r32-*.rs'
       - 'r33-*.rs'
       - 'r34-*.rs'
+      - 'r35-*.rs'
       - 'v26i-source-update-review.txt'
       - 'backend-*.patch'
       - 'scripts/**'
@@ -121,6 +122,19 @@ jobs:
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R34-AutoTest.ps1 -SelfTest
           if ($LASTEXITCODE -ne 0) { throw 'R34 combined self-test failed' }
+
+      - name: Validate R35 one-click singleton access and regression runners
+        shell: powershell
+        run: |
+          foreach ($file in @('R34-RollingCache.ps1','R34-LocalReport.ps1','R35-SingletonProfile.ps1','R35-AutoSafety.ps1','R35-AutoPerformance.ps1','R35-AutoTest.ps1')) {
+            $path=Join-Path 'scripts/nas-benchmark' $file
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "R35 parser failed: $file" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R35-AutoTest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R35 combined self-test failed' }
 
       - name: Clone upstream Czkawka (pinned 12.0.2)
         shell: pwsh
@@ -795,6 +809,19 @@ jobs:
           python .\apply-v26al-r34-query-efficiency.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply R35 exact-read singleton candidate and advisory access audit
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r35-singleton-access.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test R35 real Windows permission, sharing and singleton parity
+        shell: pwsh
+        working-directory: czkawka
+        run: |
+          cargo test -p czkawka_core r35_singleton_tests --lib -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Test R34 scope, native query parity, retry and attribute audit
         shell: pwsh
         working-directory: czkawka
@@ -1055,6 +1082,8 @@ jobs:
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r33-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r34_profiles_and_fallback: test') -or -not ($listed -match 'r34_real_local_query_parity: test') -or -not ($listed -match 'r34_owned_smb_query_parity: test')) { throw 'Packaged core test binary lacks R34 query tests' }
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r34-czkawka-core-tests.exe' -Force
+          if (-not ($listed -match 'r35_scope_and_advisory_comparison: test') -or -not ($listed -match 'r35_local_permission_and_fallback: test') -or -not ($listed -match 'r35_owned_smb_permissions: test')) { throw 'Packaged core test binary lacks R35 access tests' }
+          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r35-czkawka-core-tests.exe' -Force
 
       - name: Package three explicit NAS benchmark launchers
         shell: pwsh
@@ -1062,7 +1091,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd", "R21-CacheProfile.ps1", "R21-Reference.cmd", "R21-Fast.cmd", "R21A-AutoBenchmark.ps1", "R21A-AutoBenchmark.cmd", "README-R21A-AUTO.txt", "R22-AutoSafety.ps1", "R22-AutoSafety.cmd", "README-R22-AUTO.txt", "R23-AutoSafety.ps1", "R23-AutoPerformance.ps1", "R23-AutoTest.ps1", "R23-AutoTest.cmd", "R23-Launch.ps1", "R23-FastNAS.cmd", "R23-FullCleanup.cmd", "R23-Baseline.cmd", "README-R23-AUTO.txt", "R24-AutoSafety.ps1", "R24-AutoPerformance.ps1", "R24-AutoTest.ps1", "R24-AutoTest.cmd", "R24-Launch.ps1", "R24-NAS.cmd", "R24-Baseline.cmd", "README-R24-AUTO.txt", "R25-AutoSafety.ps1", "R25-AutoPerformance.ps1", "R25-AutoTest.ps1", "R25-AutoTest.cmd", "R25-Launch.ps1", "R25-NAS.cmd", "R25-TunedNAS.cmd", "R25-Baseline.cmd", "README-R25-AUTO.txt", "R26-AutoSafety.ps1", "R26-AutoPerformance.ps1", "R26-AutoTest.ps1", "R26-AutoTest.cmd", "R26-Launch.ps1", "R26-NAS.cmd", "R26-PairNAS.cmd", "R26-Baseline.cmd", "README-R26-AUTO.txt", "R27-AutoPerformance.ps1", "R27-AutoSafety.ps1", "R27-AutoTest.cmd", "R27-AutoTest.ps1", "R27-Baseline.cmd", "R27-ChunkNAS.cmd", "R27-Launch.ps1", "R27-NAS.cmd", "R27-PairNAS.cmd", "R27-Profile.ps1", "README-R27-AUTO.txt", "R28-3x2-NAS.cmd", "R28-4x3-NAS.cmd", "R28-4x4-NAS.cmd", "R28-AutoPerformance.ps1", "R28-AutoSafety.ps1", "R28-AutoTest.cmd", "R28-AutoTest.ps1", "R28-Baseline.cmd", "R28-ChunkNAS.cmd", "R28-Launch.ps1", "R28-NAS.cmd", "R28-PairNAS.cmd", "R28-WorkerProfile.ps1", "README-R28-AUTO.txt", "R29-AutoSafety.ps1", "R29-AutoPerformance.ps1", "R29-AutoTest.ps1", "R29-AutoTest.cmd", "R29-ShadowProfile.ps1", "README-R29-AUTO.txt", "R30-ShadowProfile.ps1", "R30-AutoSafety.ps1", "R30-AutoPerformance.ps1", "R30-AutoTest.ps1", "R30-AutoTest.cmd", "README-R30-AUTO.txt", "R31-NativeProfile.ps1", "R31-AutoSafety.ps1", "R31-AutoPerformance.ps1", "R31-AutoTest.ps1", "R31-AutoTest.cmd", "README-R31-AUTO.txt", "R32-FreshnessProfile.ps1", "R32-AutoSafety.ps1", "R32-AutoPerformance.ps1", "R32-AutoTest.ps1", "R32-AutoTest.cmd", "README-R32-AUTO.txt", "R33-ScheduleProfile.ps1", "R33-AutoSafety.ps1", "R33-AutoPerformance.ps1", "R33-AutoTest.ps1", "R33-AutoTest.cmd", "README-R33-AUTO.txt", "R34-QueryProfile.ps1", "R34-AutoSafety.ps1", "R34-AutoPerformance.ps1", "R34-AutoTest.ps1", "R34-AutoTest.cmd", "README-R34-AUTO.txt", "R34-LocalReport.ps1", "README-R34A-RUNNER.txt", "R34-RollingCache.ps1", "README-R34B-RUNNER.txt")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd", "R21-CacheProfile.ps1", "R21-Reference.cmd", "R21-Fast.cmd", "R21A-AutoBenchmark.ps1", "R21A-AutoBenchmark.cmd", "README-R21A-AUTO.txt", "R22-AutoSafety.ps1", "R22-AutoSafety.cmd", "README-R22-AUTO.txt", "R23-AutoSafety.ps1", "R23-AutoPerformance.ps1", "R23-AutoTest.ps1", "R23-AutoTest.cmd", "R23-Launch.ps1", "R23-FastNAS.cmd", "R23-FullCleanup.cmd", "R23-Baseline.cmd", "README-R23-AUTO.txt", "R24-AutoSafety.ps1", "R24-AutoPerformance.ps1", "R24-AutoTest.ps1", "R24-AutoTest.cmd", "R24-Launch.ps1", "R24-NAS.cmd", "R24-Baseline.cmd", "README-R24-AUTO.txt", "R25-AutoSafety.ps1", "R25-AutoPerformance.ps1", "R25-AutoTest.ps1", "R25-AutoTest.cmd", "R25-Launch.ps1", "R25-NAS.cmd", "R25-TunedNAS.cmd", "R25-Baseline.cmd", "README-R25-AUTO.txt", "R26-AutoSafety.ps1", "R26-AutoPerformance.ps1", "R26-AutoTest.ps1", "R26-AutoTest.cmd", "R26-Launch.ps1", "R26-NAS.cmd", "R26-PairNAS.cmd", "R26-Baseline.cmd", "README-R26-AUTO.txt", "R27-AutoPerformance.ps1", "R27-AutoSafety.ps1", "R27-AutoTest.cmd", "R27-AutoTest.ps1", "R27-Baseline.cmd", "R27-ChunkNAS.cmd", "R27-Launch.ps1", "R27-NAS.cmd", "R27-PairNAS.cmd", "R27-Profile.ps1", "README-R27-AUTO.txt", "R28-3x2-NAS.cmd", "R28-4x3-NAS.cmd", "R28-4x4-NAS.cmd", "R28-AutoPerformance.ps1", "R28-AutoSafety.ps1", "R28-AutoTest.cmd", "R28-AutoTest.ps1", "R28-Baseline.cmd", "R28-ChunkNAS.cmd", "R28-Launch.ps1", "R28-NAS.cmd", "R28-PairNAS.cmd", "R28-WorkerProfile.ps1", "README-R28-AUTO.txt", "R29-AutoSafety.ps1", "R29-AutoPerformance.ps1", "R29-AutoTest.ps1", "R29-AutoTest.cmd", "R29-ShadowProfile.ps1", "README-R29-AUTO.txt", "R30-ShadowProfile.ps1", "R30-AutoSafety.ps1", "R30-AutoPerformance.ps1", "R30-AutoTest.ps1", "R30-AutoTest.cmd", "README-R30-AUTO.txt", "R31-NativeProfile.ps1", "R31-AutoSafety.ps1", "R31-AutoPerformance.ps1", "R31-AutoTest.ps1", "R31-AutoTest.cmd", "README-R31-AUTO.txt", "R32-FreshnessProfile.ps1", "R32-AutoSafety.ps1", "R32-AutoPerformance.ps1", "R32-AutoTest.ps1", "R32-AutoTest.cmd", "README-R32-AUTO.txt", "R33-ScheduleProfile.ps1", "R33-AutoSafety.ps1", "R33-AutoPerformance.ps1", "R33-AutoTest.ps1", "R33-AutoTest.cmd", "README-R33-AUTO.txt", "R34-QueryProfile.ps1", "R34-AutoSafety.ps1", "R34-AutoPerformance.ps1", "R34-AutoTest.ps1", "R34-AutoTest.cmd", "README-R34-AUTO.txt", "R34-LocalReport.ps1", "README-R34A-RUNNER.txt", "R34-RollingCache.ps1", "README-R34B-RUNNER.txt", "R35-SingletonProfile.ps1", "R35-AutoSafety.ps1", "R35-AutoPerformance.ps1", "R35-AutoTest.ps1", "R35-AutoTest.cmd", "README-R35-AUTO.txt")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -1085,11 +1114,11 @@ jobs:
         shell: pwsh
         run: ./scripts/verify-release.ps1
 
-      - name: Upload R34 source diagnostics on build failure
+      - name: Upload R35 source diagnostics on build failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: krokiet-r34-source-diagnostics
+          name: krokiet-r35-source-diagnostics
           path: |
             czkawka/czkawka_core/src/tools/duplicate/mod.rs
             czkawka/czkawka_core/src/tools/duplicate/core.rs
@@ -1117,7 +1146,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Run **R34-AutoTest.cmd** normally (not elevated) for 99 isolated safety invocations including owned SMB tests, an automatic warm-up, and 140 measured scans; upload R34-Auto-summary.json.
+          - Run **R35-AutoTest.cmd** normally (not elevated) for 110 isolated safety invocations including owned SMB and local access tests, an automatic warm-up, and 164 measured scans; upload R35-Auto-summary.json.
           - Retain the known-good executable; do not overwrite it.
           - Test only this run after all jobs have passed. A green tick is a build verification, not a NAS runtime test.
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
