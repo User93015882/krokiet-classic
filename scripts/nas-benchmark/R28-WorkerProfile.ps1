@@ -5,6 +5,8 @@ function Get-R28Workers([string]$profile){
         '3x2' {return [pscustomobject]@{traversal=3;hardlinks=2;stage='traversal_ms'}}
         '4x3' {return [pscustomobject]@{traversal=4;hardlinks=3;stage='hardlinks_ms'}}
         '4x4' {return [pscustomobject]@{traversal=4;hardlinks=4;stage='hardlinks_ms'}}
+        '5x2' {return [pscustomobject]@{traversal=5;hardlinks=2;stage='traversal_ms'}}
+        '6x2' {return [pscustomobject]@{traversal=6;hardlinks=2;stage='traversal_ms'}}
         default {throw "Invalid R28 benchmark profile: $profile"}
     }
 }
@@ -27,7 +29,7 @@ NAS_DIAG_V26C hardlink_effective workers=3
         try{Assert-R28Workers $bad '4x3' 'verified' 'verified' 4 3}catch{$failed=$true}
         Require $failed 'R28 accepted incorrect or unexercised worker selection.'
     }
-    foreach($label in @('3x2','4x3','4x4')){
+    foreach($label in @('3x2','4x3','4x4','5x2','6x2')){
         $counts=Get-R28Workers $label
         Require ("$($counts.traversal)x$($counts.hardlinks)" -ceq $label) 'R28 profile mapping failed.'
     }

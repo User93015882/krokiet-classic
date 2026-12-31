@@ -159,6 +159,11 @@ try {
     foreach($required in @('krokiet.exe','r35-czkawka-core-tests.exe','R35-AutoTest.cmd','R35-AutoTest.ps1','R35-AutoSafety.ps1','R35-AutoPerformance.ps1','R35-SingletonProfile.ps1','R34-RollingCache.ps1','R34-LocalReport.ps1','README-R35-AUTO.txt')){
         Require (Test-Path -LiteralPath (Join-Path $extracted $required) -PathType Leaf) "Required automated-test payload missing: $required"
     }
+    if(-not $auditOnly){
+        foreach($required in @('r36-czkawka-core-tests.exe','R36-AutoTest.cmd','R36-AutoTest.ps1','R36-AutoSafety.ps1','R36-AutoPerformance.ps1','R36-TraversalProfile.ps1','README-R36-AUTO.txt')){
+            Require (Test-Path -LiteralPath (Join-Path $extracted $required) -PathType Leaf) "Required R36 automated-test payload missing: $required"
+        }
+    }
     $inventory | Export-Csv -LiteralPath (Join-Path $evidence 'sha256-manifest.csv') -NoTypeInformation -Encoding UTF8
     "$archiveHash  krokiet-classic-release.zip" | Set-Content -LiteralPath (Join-Path $evidence 'release-sha256.txt') -Encoding ASCII
     $binaries=@(Get-ChildItem -LiteralPath $extracted -File -Recurse | Where-Object {$_.Extension -in '.exe','.dll','.sys'})
