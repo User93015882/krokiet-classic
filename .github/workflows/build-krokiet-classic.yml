@@ -23,6 +23,7 @@ on:
       - 'r33-*.rs'
       - 'r34-*.rs'
       - 'r35-*.rs'
+      - 'r38-*.rs'
       - 'v26i-source-update-review.txt'
       - 'backend-*.patch'
       - 'scripts/**'
@@ -167,6 +168,19 @@ jobs:
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R37-AutoTest.ps1 -SelfTest
           if ($LASTEXITCODE -ne 0) { throw 'R37 combined self-test failed' }
+
+      - name: Validate R38 prefix audit and all retained one-click runners
+        shell: powershell
+        run: |
+          foreach ($file in @('R38-PrefixProfile.ps1','R38-AutoSafety.ps1','R38-AutoPerformance.ps1','R38-AutoTest.ps1')) {
+            $path=Join-Path 'scripts/nas-benchmark' $file
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "R38 parser failed: $file" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R38-AutoTest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R38 combined self-test failed' }
 
       - name: Clone upstream Czkawka (pinned 12.0.2)
         shell: pwsh
@@ -859,6 +873,19 @@ jobs:
           python .\apply-v26al-r37-identity-diagnostics.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply R38 independent prefix query audit
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r38-prefix-audit.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test R38 exact target comparison and full authority
+        shell: pwsh
+        working-directory: czkawka
+        run: |
+          cargo test -p czkawka_core r38_prefix_tests --lib -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Test R36 scoped worker profiles and unchanged defaults
         shell: pwsh
         working-directory: czkawka
@@ -1118,9 +1145,10 @@ jobs:
           if (-not ($listed -match 'r35_scope_and_advisory_comparison: test') -or -not ($listed -match 'r35_local_permission_and_fallback: test') -or -not ($listed -match 'r35_owned_smb_permissions: test')) { throw 'Packaged core test binary lacks R35 access tests' }
           if (-not ($listed -match 'r36_traversal_profiles_keep_hardlinks_fixed_and_fail_closed: test')) { throw 'Packaged core test binary lacks R36 traversal worker test' }
 
+          if (-not ($listed -match 'r38_comparison_requires_every_exact_target: test')) { throw 'Packaged core test binary lacks R38 prefix comparison' }
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\czkawka-core-tests.exe' -Force
           if (@(Get-ChildItem -LiteralPath 'release-staging' -File -Filter '*.exe').Count -ne 1) { throw 'Unexpected duplicate fixture binary' }
-          Write-Host "R37 shared test bytes=$($binary.Length); removed 20 legacy aliases."
+          Write-Host "R38 shared test bytes=$($binary.Length); removed 20 legacy aliases."
 
       - name: Package only current automated runner and its dependencies
         shell: pwsh
@@ -1128,7 +1156,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R27-Profile.ps1", "R28-WorkerProfile.ps1", "R29-ShadowProfile.ps1", "R30-ShadowProfile.ps1", "R31-NativeProfile.ps1", "R32-FreshnessProfile.ps1", "R33-ScheduleProfile.ps1", "R34-QueryProfile.ps1", "R34-LocalReport.ps1", "R34-RollingCache.ps1", "R35-SingletonProfile.ps1", "R36-TraversalProfile.ps1", "R37-RetryProfile.ps1", "R37-AutoSafety.ps1", "R37-AutoPerformance.ps1", "R37-AutoTest.ps1", "R37-AutoTest.cmd", "README-R37-AUTO.txt")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R27-Profile.ps1", "R28-WorkerProfile.ps1", "R29-ShadowProfile.ps1", "R30-ShadowProfile.ps1", "R31-NativeProfile.ps1", "R32-FreshnessProfile.ps1", "R33-ScheduleProfile.ps1", "R34-QueryProfile.ps1", "R34-LocalReport.ps1", "R34-RollingCache.ps1", "R35-SingletonProfile.ps1", "R36-TraversalProfile.ps1", "R37-RetryProfile.ps1", "R38-PrefixProfile.ps1", "R38-AutoSafety.ps1", "R38-AutoPerformance.ps1", "R38-AutoTest.ps1", "R38-AutoTest.cmd", "README-R38-AUTO.txt")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -1183,7 +1211,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Run **R37-AutoTest.cmd** normally (not elevated) for 118 isolated safety invocations, an automatic warm-up and 188 verified measured scans; upload R37-Auto-summary.json. Up to eight automatic retry attempts are available for qualifying identity failures. Only the current runner, its dependencies, and one shared fixture executable are packaged.
+          - Run **R38-AutoTest.cmd** normally (not elevated) for 118 isolated safety invocations (including extended real SMB prefix fixture), an automatic warm-up and 204 verified measured scans; upload R38-Auto-summary.json. Prefix audit is independent and never authoritative. Up to eight automatic retry attempts are available for qualifying identity failures. Only the current runner, its dependencies, and one shared fixture executable are packaged.
           - Retain the known-good executable; do not overwrite it.
           - The hardened security gate checks the exact archive, extracted file hashes, and requires a verified antivirus positive control before a clean full scan.
           - A green tick is build/Defender verification, not a NAS runtime test or Chrome Safe Browsing clearance. Do not bypass a download warning.
