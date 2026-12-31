@@ -701,7 +701,7 @@ try{
             $state.retry_policy.failed_attempts+= [pscustomobject]@{sequence_index=$i;attempt=$attempt;run_id=$id;run_folder=$runName;decision=$decision;verified=$false;evidence=$entry}
             Save-Summary
             if($decision.action -ne 'retry'){throw "R37 scan slot $n stopped: $($decision.reason). Failed scan preserved."}
-            Note "R37 scan slot $n: $($entry.identity_reliability.unusable) unverified identities; retrying in $($decision.delay_seconds)s from the immutable warm seed."
+            Note "R37 scan slot ${n}: $($entry.identity_reliability.unusable) unverified identities; retrying in $($decision.delay_seconds)s from the immutable warm seed."
             Start-Sleep -Seconds $decision.delay_seconds
             $state.retry_policy.retries_started++
             Save-Summary
