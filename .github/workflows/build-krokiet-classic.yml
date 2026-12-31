@@ -155,6 +155,19 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R36-AutoTest.ps1 -SelfTest
           if ($LASTEXITCODE -ne 0) { throw 'R36 combined self-test failed' }
 
+      - name: Validate R37 retry and compact one-click runner
+        shell: powershell
+        run: |
+          foreach ($file in @('R37-RetryProfile.ps1','R37-AutoSafety.ps1','R37-AutoPerformance.ps1','R37-AutoTest.ps1')) {
+            $path=Join-Path 'scripts/nas-benchmark' $file
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "R37 parser failed: $file" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R37-AutoTest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R37 combined self-test failed' }
+
       - name: Clone upstream Czkawka (pinned 12.0.2)
         shell: pwsh
         run: |
@@ -840,6 +853,12 @@ jobs:
           python .\apply-v26al-r36-traversal-workers.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply R37 diagnostic-only identity failure evidence
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r37-identity-diagnostics.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Test R36 scoped worker profiles and unchanged defaults
         shell: pwsh
         working-directory: czkawka
@@ -1072,7 +1091,7 @@ jobs:
         working-directory: czkawka
         run: cargo build --release -p krokiet
 
-      - name: Stage R13 test executable
+      - name: Stage one shared core test executable for all retained cases
         shell: pwsh
         run: |
           $binary = Get-ChildItem '.\czkawka\target\debug' -Recurse -File -Filter 'czkawka_core-*.exe' |
@@ -1081,51 +1100,35 @@ jobs:
           if (-not $binary) { throw "No compiled R13 Rust integration test binary" }
           Write-Host "Packaging Rust fixture binary: $($binary.FullName)"
           New-Item -ItemType Directory 'release-staging' -Force | Out-Null
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r13-czkawka-core-tests.exe' -Force
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r14-czkawka-core-tests.exe' -Force
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r15-czkawka-core-tests.exe' -Force
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r16-czkawka-core-tests.exe' -Force
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r17-czkawka-core-tests.exe' -Force
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r18-czkawka-core-tests.exe' -Force
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r19-czkawka-core-tests.exe' -Force
           $listed = @(& $binary.FullName --list)
           if ($LASTEXITCODE -ne 0 -or -not ($listed -match 'v26al_r22_run_owned_fixture_case: test')) { throw 'Packaged core test binary lacks R22 fixture test' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r22-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r23_schedule_is_fail_closed: test') -or -not ($listed -match 'r23_scope_is_component_safe: test')) { throw 'Packaged core test binary lacks R23 policy tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r23-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r24_preference_is_fail_closed: test') -or -not ($listed -match 'r24_atomic_state_has_no_partial_overwrite: test')) { throw 'Packaged core test binary lacks R24 state tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r24-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r25_worker_selection_is_bounded_and_scoped: test')) { throw 'Packaged core test binary lacks R25 worker guard test' }
           if (-not ($listed -match 'r26_plan_exactly_two_candidates_across_groups: test') -or -not ($listed -match 'r26_real_windows_hardlink_and_distinct_ids: test')) { throw 'Packaged core test binary lacks R26 identity tests' }
           if (-not ($listed -match 'r27_histogram_exact_boundaries_and_accounting: test') -or -not ($listed -match 'r27_chunk_size_fails_closed: test') -or -not ($listed -match 'r27_rayon_single_chunk_visits_exact_same_items: test')) { throw 'Packaged core test binary lacks R27 tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r27-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r28_independent_profiles_are_bounded_and_fail_closed: test')) { throw 'Packaged core test binary lacks R28 worker tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r28-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r29_timestamp_size_and_attributes_fail_closed: test') -or -not ($listed -match 'r29_real_native_matches_and_mismatches_preserve_identity: test')) { throw 'Packaged core test binary lacks R29 shadow tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r29-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r30_scope_and_unsafe_metadata_fail_closed: test') -or -not ($listed -match 'r30_real_listing_identity_and_mutation: test') -or -not ($listed -match 'r30_unavailable_listing_and_filter_fallbacks: test') -or -not ($listed -match 'r30_reparse_directory_is_never_accepted: test')) { throw 'Packaged core test binary lacks R30 traversal tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r30-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r31_scope_and_listing_validation: test') -or -not ($listed -match 'r31_actual_native_and_standard_listing: test') -or -not ($listed -match 'r31_error_and_descendant_fallback: test') -or -not ($listed -match 'r31_real_reparse_falls_back: test')) { throw 'Packaged core test binary lacks R31 native traversal tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r31-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r32_guard_classification: test') -or -not ($listed -match 'r32_real_local_freshness: test') -or -not ($listed -match 'r32_owned_smb_freshness: test')) { throw 'Packaged core test binary lacks R32 freshness tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r32-czkawka-core-tests.exe' -Force
 
           if (-not ($listed -match 'r33_plan_unique_directories_and_scope: test') -or -not ($listed -match 'r33_real_fresh_identity_and_fallback: test') -or -not ($listed -match 'r33_cancellation_discards_partial_work: test') -or -not ($listed -match 'r33_owned_smb_schedule: test')) { throw 'Packaged core test binary lacks R33 schedule tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r33-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r34_profiles_and_fallback: test') -or -not ($listed -match 'r34_real_local_query_parity: test') -or -not ($listed -match 'r34_owned_smb_query_parity: test')) { throw 'Packaged core test binary lacks R34 query tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r34-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r35_scope_and_advisory_comparison: test') -or -not ($listed -match 'r35_local_permission_and_fallback: test') -or -not ($listed -match 'r35_owned_smb_permissions: test')) { throw 'Packaged core test binary lacks R35 access tests' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r35-czkawka-core-tests.exe' -Force
           if (-not ($listed -match 'r36_traversal_profiles_keep_hardlinks_fixed_and_fail_closed: test')) { throw 'Packaged core test binary lacks R36 traversal worker test' }
-          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\r36-czkawka-core-tests.exe' -Force
 
-      - name: Package three explicit NAS benchmark launchers
+          Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\czkawka-core-tests.exe' -Force
+          if (@(Get-ChildItem -LiteralPath 'release-staging' -File -Filter '*.exe').Count -ne 1) { throw 'Unexpected duplicate fixture binary' }
+          Write-Host "R37 shared test bytes=$($binary.Length); removed 20 legacy aliases."
+
+      - name: Package only current automated runner and its dependencies
         shell: pwsh
         run: |
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R13-Test.cmd", "R13-Test.ps1", "R14-Test.cmd", "R14-Test.ps1", "R15-Test.cmd", "R15-Test.ps1", "R16-Test.cmd", "R16-Test.ps1", "R17-Test.cmd", "R17-Test.ps1", "R18-Test.cmd", "R18-Test.ps1", "R19-Test.cmd", "R19-Test.ps1", "R20-Launch.cmd", "R20-Launch.ps1", "R20-Baseline.cmd", "R20-Profile.cmd", "R21-CacheProfile.ps1", "R21-Reference.cmd", "R21-Fast.cmd", "R21A-AutoBenchmark.ps1", "R21A-AutoBenchmark.cmd", "README-R21A-AUTO.txt", "R22-AutoSafety.ps1", "R22-AutoSafety.cmd", "README-R22-AUTO.txt", "R23-AutoSafety.ps1", "R23-AutoPerformance.ps1", "R23-AutoTest.ps1", "R23-AutoTest.cmd", "R23-Launch.ps1", "R23-FastNAS.cmd", "R23-FullCleanup.cmd", "R23-Baseline.cmd", "README-R23-AUTO.txt", "R24-AutoSafety.ps1", "R24-AutoPerformance.ps1", "R24-AutoTest.ps1", "R24-AutoTest.cmd", "R24-Launch.ps1", "R24-NAS.cmd", "R24-Baseline.cmd", "README-R24-AUTO.txt", "R25-AutoSafety.ps1", "R25-AutoPerformance.ps1", "R25-AutoTest.ps1", "R25-AutoTest.cmd", "R25-Launch.ps1", "R25-NAS.cmd", "R25-TunedNAS.cmd", "R25-Baseline.cmd", "README-R25-AUTO.txt", "R26-AutoSafety.ps1", "R26-AutoPerformance.ps1", "R26-AutoTest.ps1", "R26-AutoTest.cmd", "R26-Launch.ps1", "R26-NAS.cmd", "R26-PairNAS.cmd", "R26-Baseline.cmd", "README-R26-AUTO.txt", "R27-AutoPerformance.ps1", "R27-AutoSafety.ps1", "R27-AutoTest.cmd", "R27-AutoTest.ps1", "R27-Baseline.cmd", "R27-ChunkNAS.cmd", "R27-Launch.ps1", "R27-NAS.cmd", "R27-PairNAS.cmd", "R27-Profile.ps1", "README-R27-AUTO.txt", "R28-3x2-NAS.cmd", "R28-4x3-NAS.cmd", "R28-4x4-NAS.cmd", "R28-AutoPerformance.ps1", "R28-AutoSafety.ps1", "R28-AutoTest.cmd", "R28-AutoTest.ps1", "R28-Baseline.cmd", "R28-ChunkNAS.cmd", "R28-Launch.ps1", "R28-NAS.cmd", "R28-PairNAS.cmd", "R28-WorkerProfile.ps1", "README-R28-AUTO.txt", "R29-AutoSafety.ps1", "R29-AutoPerformance.ps1", "R29-AutoTest.ps1", "R29-AutoTest.cmd", "R29-ShadowProfile.ps1", "README-R29-AUTO.txt", "R30-ShadowProfile.ps1", "R30-AutoSafety.ps1", "R30-AutoPerformance.ps1", "R30-AutoTest.ps1", "R30-AutoTest.cmd", "README-R30-AUTO.txt", "R31-NativeProfile.ps1", "R31-AutoSafety.ps1", "R31-AutoPerformance.ps1", "R31-AutoTest.ps1", "R31-AutoTest.cmd", "README-R31-AUTO.txt", "R32-FreshnessProfile.ps1", "R32-AutoSafety.ps1", "R32-AutoPerformance.ps1", "R32-AutoTest.ps1", "R32-AutoTest.cmd", "README-R32-AUTO.txt", "R33-ScheduleProfile.ps1", "R33-AutoSafety.ps1", "R33-AutoPerformance.ps1", "R33-AutoTest.ps1", "R33-AutoTest.cmd", "README-R33-AUTO.txt", "R34-QueryProfile.ps1", "R34-AutoSafety.ps1", "R34-AutoPerformance.ps1", "R34-AutoTest.ps1", "R34-AutoTest.cmd", "README-R34-AUTO.txt", "R34-LocalReport.ps1", "README-R34A-RUNNER.txt", "R34-RollingCache.ps1", "README-R34B-RUNNER.txt", "R35-SingletonProfile.ps1", "R35-AutoSafety.ps1", "R35-AutoPerformance.ps1", "R35-AutoTest.ps1", "R35-AutoTest.cmd", "README-R35-AUTO.txt", "R36-TraversalProfile.ps1", "R36-AutoSafety.ps1", "R36-AutoPerformance.ps1", "R36-AutoTest.ps1", "R36-AutoTest.cmd", "README-R36-AUTO.txt")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R27-Profile.ps1", "R28-WorkerProfile.ps1", "R29-ShadowProfile.ps1", "R30-ShadowProfile.ps1", "R31-NativeProfile.ps1", "R32-FreshnessProfile.ps1", "R33-ScheduleProfile.ps1", "R34-QueryProfile.ps1", "R34-LocalReport.ps1", "R34-RollingCache.ps1", "R35-SingletonProfile.ps1", "R36-TraversalProfile.ps1", "R37-RetryProfile.ps1", "R37-AutoSafety.ps1", "R37-AutoPerformance.ps1", "R37-AutoTest.ps1", "R37-AutoTest.cmd", "README-R37-AUTO.txt")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -1180,7 +1183,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Run **R36-AutoTest.cmd** normally (not elevated) for 118 isolated safety invocations, an automatic warm-up and 188 measured scans; upload R36-Auto-summary.json.
+          - Run **R37-AutoTest.cmd** normally (not elevated) for 118 isolated safety invocations, an automatic warm-up and 188 verified measured scans; upload R37-Auto-summary.json. Up to eight automatic retry attempts are available for qualifying identity failures. Only the current runner, its dependencies, and one shared fixture executable are packaged.
           - Retain the known-good executable; do not overwrite it.
           - The hardened security gate checks the exact archive, extracted file hashes, and requires a verified antivirus positive control before a clean full scan.
           - A green tick is build/Defender verification, not a NAS runtime test or Chrome Safe Browsing clearance. Do not bypass a download warning.

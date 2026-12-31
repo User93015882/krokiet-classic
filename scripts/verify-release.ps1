@@ -156,13 +156,17 @@ try {
     $fileCount=$inventory.Count
     Require ($fileCount -gt 1) 'Incomplete extracted release.'
     if(-not $auditOnly){Assert-Inventory $staged $inventory}
-    foreach($required in @('krokiet.exe','r35-czkawka-core-tests.exe','R35-AutoTest.cmd','R35-AutoTest.ps1','R35-AutoSafety.ps1','R35-AutoPerformance.ps1','R35-SingletonProfile.ps1','R34-RollingCache.ps1','R34-LocalReport.ps1','README-R35-AUTO.txt')){
-        Require (Test-Path -LiteralPath (Join-Path $extracted $required) -PathType Leaf) "Required automated-test payload missing: $required"
-    }
-    if(-not $auditOnly){
-        foreach($required in @('r36-czkawka-core-tests.exe','R36-AutoTest.cmd','R36-AutoTest.ps1','R36-AutoSafety.ps1','R36-AutoPerformance.ps1','R36-TraversalProfile.ps1','README-R36-AUTO.txt')){
-            Require (Test-Path -LiteralPath (Join-Path $extracted $required) -PathType Leaf) "Required R36 automated-test payload missing: $required"
+    if($auditOnly){
+        foreach($required in @('krokiet.exe','r35-czkawka-core-tests.exe','R35-AutoTest.cmd','R35-AutoTest.ps1','R35-AutoSafety.ps1','R35-AutoPerformance.ps1','R35-SingletonProfile.ps1','R34-RollingCache.ps1','R34-LocalReport.ps1','README-R35-AUTO.txt')){
+            Require (Test-Path -LiteralPath (Join-Path $extracted $required) -PathType Leaf) "Required automated-test payload missing: $required"
         }
+    }else{
+        foreach($required in @('krokiet.exe','czkawka-core-tests.exe', '01-baseline.cmd', '02-direct-file-identity.cmd', '03-directory-identity-experimental.cmd', 'README-NAS-BENCHMARK.txt', 'R27-Profile.ps1', 'R28-WorkerProfile.ps1', 'R29-ShadowProfile.ps1', 'R30-ShadowProfile.ps1', 'R31-NativeProfile.ps1', 'R32-FreshnessProfile.ps1', 'R33-ScheduleProfile.ps1', 'R34-QueryProfile.ps1', 'R34-LocalReport.ps1', 'R34-RollingCache.ps1', 'R35-SingletonProfile.ps1', 'R36-TraversalProfile.ps1', 'R37-RetryProfile.ps1', 'R37-AutoSafety.ps1', 'R37-AutoPerformance.ps1', 'R37-AutoTest.ps1', 'R37-AutoTest.cmd', 'README-R37-AUTO.txt')){
+            Require (Test-Path -LiteralPath (Join-Path $extracted $required) -PathType Leaf) "Required current payload missing: $required"
+        }
+        $executables=@(Get-ChildItem -LiteralPath $extracted -File -Recurse -Filter '*.exe')
+        Require ($executables.Count -eq 2 -and @($executables | Where-Object {$_.Name -notin @('krokiet.exe','czkawka-core-tests.exe')}).Count -eq 0) 'Compact release must contain only the GUI and one core test executable.'
+        Write-Host "R37_RELEASE_BYTES=$((Get-Item -LiteralPath $releaseZip).Length) SHARED_CORE_TEST_BYTES=$((Get-Item -LiteralPath (Join-Path $extracted 'czkawka-core-tests.exe')).Length)"
     }
     $inventory | Export-Csv -LiteralPath (Join-Path $evidence 'sha256-manifest.csv') -NoTypeInformation -Encoding UTF8
     "$archiveHash  krokiet-classic-release.zip" | Set-Content -LiteralPath (Join-Path $evidence 'release-sha256.txt') -Encoding ASCII
