@@ -161,12 +161,12 @@ try {
             Require (Test-Path -LiteralPath (Join-Path $extracted $required) -PathType Leaf) "Required automated-test payload missing: $required"
         }
     }else{
-        foreach($required in @('krokiet.exe','czkawka-core-tests.exe', '01-baseline.cmd', '02-direct-file-identity.cmd', '03-directory-identity-experimental.cmd', 'README-NAS-BENCHMARK.txt', 'R27-Profile.ps1', 'R28-WorkerProfile.ps1', 'R29-ShadowProfile.ps1', 'R30-ShadowProfile.ps1', 'R31-NativeProfile.ps1', 'R32-FreshnessProfile.ps1', 'R33-ScheduleProfile.ps1', 'R34-QueryProfile.ps1', 'R34-LocalReport.ps1', 'R34-RollingCache.ps1', 'R35-SingletonProfile.ps1', 'R36-TraversalProfile.ps1', 'R37-RetryProfile.ps1', 'R38-PrefixProfile.ps1', 'R39-RecoveryPairProfile.ps1', 'R39-AutoSafety.ps1', 'R39-AutoPerformance.ps1', 'R39-AutoTest.ps1', 'R39-AutoTest.cmd', 'README-R39-AUTO.txt')){
+        foreach($required in @('krokiet.exe','czkawka-core-tests.exe', '01-baseline.cmd', '02-direct-file-identity.cmd', '03-directory-identity-experimental.cmd', 'README-NAS-BENCHMARK.txt', 'R27-Profile.ps1', 'R28-WorkerProfile.ps1', 'R29-ShadowProfile.ps1', 'R30-ShadowProfile.ps1', 'R31-NativeProfile.ps1', 'R32-FreshnessProfile.ps1', 'R33-ScheduleProfile.ps1', 'R34-QueryProfile.ps1', 'R34-LocalReport.ps1', 'R34-RollingCache.ps1', 'R35-SingletonProfile.ps1', 'R36-TraversalProfile.ps1', 'R37-RetryProfile.ps1', 'R38-PrefixProfile.ps1', 'R39-RecoveryPairProfile.ps1', 'R40-WorkerReviewProfile.ps1', 'R40-AutoSafety.ps1', 'R40-AutoPerformance.ps1', 'R40-AutoTest.ps1', 'R40-AutoTest.cmd', 'README-R40-AUTO.txt')){
             Require (Test-Path -LiteralPath (Join-Path $extracted $required) -PathType Leaf) "Required current payload missing: $required"
         }
         $executables=@(Get-ChildItem -LiteralPath $extracted -File -Recurse -Filter '*.exe')
         Require ($executables.Count -eq 2 -and @($executables | Where-Object {$_.Name -notin @('krokiet.exe','czkawka-core-tests.exe')}).Count -eq 0) 'Compact release must contain only the GUI and one core test executable.'
-        Write-Host "R39_RELEASE_BYTES=$((Get-Item -LiteralPath $releaseZip).Length) SHARED_CORE_TEST_BYTES=$((Get-Item -LiteralPath (Join-Path $extracted 'czkawka-core-tests.exe')).Length)"
+        Write-Host "R40_RELEASE_BYTES=$((Get-Item -LiteralPath $releaseZip).Length) SHARED_CORE_TEST_BYTES=$((Get-Item -LiteralPath (Join-Path $extracted 'czkawka-core-tests.exe')).Length)"
     }
     $inventory | Export-Csv -LiteralPath (Join-Path $evidence 'sha256-manifest.csv') -NoTypeInformation -Encoding UTF8
     "$archiveHash  krokiet-classic-release.zip" | Set-Content -LiteralPath (Join-Path $evidence 'release-sha256.txt') -Encoding ASCII

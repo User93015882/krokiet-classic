@@ -195,6 +195,19 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R39-AutoTest.ps1 -SelfTest
           if ($LASTEXITCODE -ne 0) { throw 'R39 combined self-test failed' }
 
+      - name: Validate R40 6x4 worker and NAS latency benchmark
+        shell: powershell
+        run: |
+          foreach ($file in @('R40-WorkerReviewProfile.ps1','R40-AutoSafety.ps1','R40-AutoPerformance.ps1','R40-AutoTest.ps1')) {
+            $path=Join-Path 'scripts/nas-benchmark' $file
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "R40 parser failed: $file" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R40-AutoTest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R40 combined self-test failed' }
+
       - name: Clone upstream Czkawka (pinned 12.0.2)
         shell: pwsh
         run: |
@@ -1175,7 +1188,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R27-Profile.ps1", "R28-WorkerProfile.ps1", "R29-ShadowProfile.ps1", "R30-ShadowProfile.ps1", "R31-NativeProfile.ps1", "R32-FreshnessProfile.ps1", "R33-ScheduleProfile.ps1", "R34-QueryProfile.ps1", "R34-LocalReport.ps1", "R34-RollingCache.ps1", "R35-SingletonProfile.ps1", "R36-TraversalProfile.ps1", "R37-RetryProfile.ps1", "R38-PrefixProfile.ps1", "R39-RecoveryPairProfile.ps1", "R39-AutoSafety.ps1", "R39-AutoPerformance.ps1", "R39-AutoTest.ps1", "R39-AutoTest.cmd", "README-R39-AUTO.txt")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R27-Profile.ps1", "R28-WorkerProfile.ps1", "R29-ShadowProfile.ps1", "R30-ShadowProfile.ps1", "R31-NativeProfile.ps1", "R32-FreshnessProfile.ps1", "R33-ScheduleProfile.ps1", "R34-QueryProfile.ps1", "R34-LocalReport.ps1", "R34-RollingCache.ps1", "R35-SingletonProfile.ps1", "R36-TraversalProfile.ps1", "R37-RetryProfile.ps1", "R38-PrefixProfile.ps1", "R39-RecoveryPairProfile.ps1", "R40-WorkerReviewProfile.ps1", "R40-AutoSafety.ps1", "R40-AutoPerformance.ps1", "R40-AutoTest.ps1", "R40-AutoTest.cmd", "README-R40-AUTO.txt")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -1230,7 +1243,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Run **R39-AutoTest.cmd** normally (not elevated) for 118 isolated safety invocations (including extended real SMB prefix fixture), bounded automatic warm-up recovery and 228 verified measured scans; upload R39-Auto-summary.json. 12 balanced direct-pair comparisons and independent prefix audit; no automatic rollout. Up to eight automatic retry attempts are available for qualifying identity failures. Only the current runner, its dependencies, and one shared fixture executable are packaged.
+          - Run **R40-AutoTest.cmd** normally (not elevated) for 118 isolated safety invocations (including extended real SMB prefix fixture), bounded automatic warm-up recovery and 252 verified measured scans; upload R40-Auto-summary.json. 12 balanced 4x2 versus 6x4 worker comparisons with client-side latency pressure guard; all R39 regressions; no automatic rollout. Up to eight automatic retry attempts are available for qualifying identity failures. Only the current runner, its dependencies, and one shared fixture executable are packaged.
           - Retain the known-good executable; do not overwrite it.
           - The hardened security gate checks the exact archive, extracted file hashes, and requires a verified antivirus positive control before a clean full scan.
           - A green tick is build/Defender verification, not a NAS runtime test or Chrome Safe Browsing clearance. Do not bypass a download warning.
