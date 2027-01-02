@@ -24,6 +24,7 @@ on:
       - 'r34-*.rs'
       - 'r35-*.rs'
       - 'r38-*.rs'
+      - 'r41-*.rs'
       - 'v26i-source-update-review.txt'
       - 'backend-*.patch'
       - 'scripts/**'
@@ -207,6 +208,19 @@ jobs:
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R40-AutoTest.ps1 -SelfTest
           if ($LASTEXITCODE -ne 0) { throw 'R40 combined self-test failed' }
+
+      - name: Validate R41 grouped cache existence audit
+        shell: powershell
+        run: |
+          foreach ($file in @('R41-CacheAuditProfile.ps1','R41-AutoSafety.ps1','R41-AutoPerformance.ps1','R41-AutoTest.ps1')) {
+            $path=Join-Path 'scripts/nas-benchmark' $file
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; throw "R41 parser failed: $file" }
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/nas-benchmark/R41-AutoTest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'R41 combined self-test failed' }
 
       - name: Clone upstream Czkawka (pinned 12.0.2)
         shell: pwsh
@@ -911,6 +925,19 @@ jobs:
           python .\apply-v26al-r39-pair-fixture.py .\czkawka
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Apply R41 advisory grouped cache existence audit
+        shell: pwsh
+        run: |
+          python .\apply-v26al-r41-cache-audit.py .\czkawka
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test R41 grouped cache existence and guarded fixture
+        shell: pwsh
+        working-directory: czkawka
+        run: |
+          cargo test -p czkawka_core r41_ --lib -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Test R38 exact target comparison and full authority
         shell: pwsh
         working-directory: czkawka
@@ -1178,6 +1205,7 @@ jobs:
           if (-not ($listed -match 'r36_traversal_profiles_keep_hardlinks_fixed_and_fail_closed: test')) { throw 'Packaged core test binary lacks R36 traversal worker test' }
 
           if (-not ($listed -match 'r38_comparison_requires_every_exact_target: test')) { throw 'Packaged core test binary lacks R38 prefix comparison' }
+          if (-not ($listed -match 'r41_local_cache_grouping: test') -or -not ($listed -match 'r41_owned_smb_cache_grouping: test')) { throw 'Packaged core test binary lacks R41 cache fixtures' }
           Copy-Item -LiteralPath $binary.FullName -Destination 'release-staging\czkawka-core-tests.exe' -Force
           if (@(Get-ChildItem -LiteralPath 'release-staging' -File -Filter '*.exe').Count -ne 1) { throw 'Unexpected duplicate fixture binary' }
           Write-Host "R38 shared test bytes=$($binary.Length); removed 20 legacy aliases."
@@ -1188,7 +1216,7 @@ jobs:
           $source = "scripts/nas-benchmark"
           $destination = "release-staging"
           New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R27-Profile.ps1", "R28-WorkerProfile.ps1", "R29-ShadowProfile.ps1", "R30-ShadowProfile.ps1", "R31-NativeProfile.ps1", "R32-FreshnessProfile.ps1", "R33-ScheduleProfile.ps1", "R34-QueryProfile.ps1", "R34-LocalReport.ps1", "R34-RollingCache.ps1", "R35-SingletonProfile.ps1", "R36-TraversalProfile.ps1", "R37-RetryProfile.ps1", "R38-PrefixProfile.ps1", "R39-RecoveryPairProfile.ps1", "R40-WorkerReviewProfile.ps1", "R40-AutoSafety.ps1", "R40-AutoPerformance.ps1", "R40-AutoTest.ps1", "R40-AutoTest.cmd", "README-R40-AUTO.txt")
+          $expected = @("01-baseline.cmd", "02-direct-file-identity.cmd", "03-directory-identity-experimental.cmd", "README-NAS-BENCHMARK.txt", "R27-Profile.ps1", "R28-WorkerProfile.ps1", "R29-ShadowProfile.ps1", "R30-ShadowProfile.ps1", "R31-NativeProfile.ps1", "R32-FreshnessProfile.ps1", "R33-ScheduleProfile.ps1", "R34-QueryProfile.ps1", "R34-LocalReport.ps1", "R34-RollingCache.ps1", "R35-SingletonProfile.ps1", "R36-TraversalProfile.ps1", "R37-RetryProfile.ps1", "R38-PrefixProfile.ps1", "R39-RecoveryPairProfile.ps1", "R40-WorkerReviewProfile.ps1", "R41-CacheAuditProfile.ps1", "R41-AutoSafety.ps1", "R41-AutoPerformance.ps1", "R41-AutoTest.ps1", "R41-AutoTest.cmd", "README-R41-AUTO.txt")
           foreach ($name in $expected) {
             $file = Join-Path $source $name
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing benchmark launcher: $file" }
@@ -1211,15 +1239,17 @@ jobs:
         shell: pwsh
         run: ./scripts/verify-release.ps1
 
-      - name: Upload R36 source diagnostics on build failure
+      - name: Upload R41 source diagnostics on build failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: krokiet-r36-source-diagnostics
+          name: krokiet-r41-source-diagnostics
           path: |
             czkawka/czkawka_core/src/tools/duplicate/mod.rs
             czkawka/czkawka_core/src/tools/duplicate/core.rs
             czkawka/czkawka_core/src/common/dir_traversal.rs
+            czkawka/czkawka_core/src/common/cache.rs
+            czkawka/czkawka_core/src/common/cache/r41.rs
           if-no-files-found: ignore
           retention-days: 7
 
@@ -1243,7 +1273,7 @@ jobs:
           - Download artifact: **krokiet-classic-windows**
           - Extract artifact ZIP, then extract **krokiet-classic-release.zip** inside.
           - The executable inside the release is **krokiet.exe**.
-          - Run **R40-AutoTest.cmd** normally (not elevated) for 118 isolated safety invocations (including extended real SMB prefix fixture), bounded automatic warm-up recovery and 252 verified measured scans; upload R40-Auto-summary.json. 12 balanced 4x2 versus 6x4 worker comparisons with client-side latency pressure guard; all R39 regressions; no automatic rollout. Up to eight automatic retry attempts are available for qualifying identity failures. Only the current runner, its dependencies, and one shared fixture executable are packaged.
+          - Run **R41-AutoTest.cmd** normally (not elevated) for 120 isolated safety invocations (including extended real SMB prefix fixture), bounded automatic warm-up recovery and 268 verified measured scans; upload R41-Auto-summary.json. Eight balanced full-cache existence audit pairs; all R40 regressions; no candidate authority or automatic rollout. Up to eight automatic retry attempts are available for qualifying identity failures. Only the current runner, its dependencies, and one shared fixture executable are packaged.
           - Retain the known-good executable; do not overwrite it.
           - The hardened security gate checks the exact archive, extracted file hashes, and requires a verified antivirus positive control before a clean full scan.
           - A green tick is build/Defender verification, not a NAS runtime test or Chrome Safe Browsing clearance. Do not bypass a download warning.
